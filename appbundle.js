@@ -1641,7 +1641,9 @@ const SETTINGS_JS = `
     var d = null;
     try { d = raw ? JSON.parse(raw) : null; } catch (e) { d = null; }
     var custom = !!(d && d.custom);
-    if (dirS) dirS.textContent = d && d.label ? d.label : tr("save_dir_default");
+    /* 默认目录名是固定的中文（下载/Wow画质提升），非中文界面走字典翻译；
+       自定义目录是用户自己选的名字，保留原生 label。 */
+    if (dirS) dirS.textContent = custom ? (d.label || "") : tr("save_dir_default");
     if (dirReset) dirReset.hidden = !custom;
   }
   if (dirRow) {
@@ -1676,7 +1678,7 @@ const SETTINGS_JS = `
     if (!canDiag()) { diagCountEl.textContent = ""; return; }
     var n = 0;
     try { n = Number(window.WowNative.diagCount()) || 0; } catch (e) {}
-    diagCountEl.textContent = n > 0 ? n + " 条异常" : "查看";
+    diagCountEl.textContent = n > 0 ? (n + " " + tr("diag_badge")) : tr("diag_view");
   }
   var diagLogOpen = false;
   function renderDiag() {
@@ -2507,13 +2509,13 @@ const SETTINGS_JS = `
   }
 
   function syncPickUi() {
-    if (histPick) histPick.textContent = picking ? "取消" : "选择";
+    if (histPick) histPick.textContent = picking ? tr("cancel") : tr("pick_short");
     if (histActions) histActions.hidden = !picking;
     if (histDel) {
       var n = 0;
       for (var k in picked) if (picked[k]) n++;
       histDel.disabled = n === 0;
-      histDel.textContent = n ? ("删除 (" + n + ")") : "删除";
+      histDel.textContent = n ? (tr("delete_short") + " (" + n + ")") : tr("delete_short");
     }
   }
 
