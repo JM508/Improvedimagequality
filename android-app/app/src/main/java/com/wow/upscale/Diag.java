@@ -73,10 +73,14 @@ public final class Diag {
   private static final String K_REPORT = "auto_report_diag";
   private static final String K_REPORT_TS = "diag_report_ts";
 
-  /* 异常自动上报：ERROR / CRASH 落盘后异步 POST 到主站 /api/diag。
-     失败不写日志（否则递归），每条只报一次；启动时把上次进程没报出去的
-     最近几条补报一遍。开关默认开，存在 wow_settings 里。 */
-  private static final String REPORT_URL = "https://wow-d9s.pages.dev/api/diag";
+  /* 异常自动上报：ERROR / CRASH 落盘后异步写入云服务数据面（国内腾讯云节点，
+     实测单条 0.2~0.4 秒）。表 diag_reports 只允许匿名插入、读取与标记已同步，
+     由仓库的 GitHub Actions 定时拉取并开成 Issue。失败不写日志（否则递归），
+     每条只报一次；启动时把上次进程没报出去的最近几条补报一遍。
+     开关默认开，存在 wow_settings 里。 */
+  private static final String REPORT_URL = "https://wow-blog.app.workbuddy.host/.cloud/database/rest/diag_reports";
+  private static final String REPORT_ORIGIN = "https://wow-blog.app.workbuddy.host";
+  private static final String REPORT_KEY = "wbpk_dGlKhLDrZRLF6YuQQJWWWV_kdS84808B2F9Y1Wq6jVQpWQPvEASGH4c";
   private static final int REPORT_TIMEOUT_MS = 4000;
   private static final int REPORT_MAX_PER_RUN = 5;
   private static final int REPORT_MAX_PER_PROCESS = 20;
@@ -577,6 +581,9 @@ public final class Diag {
       conn.setDoOutput(true);
       conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
       conn.setRequestProperty("User-Agent", "WowUpscale/" + versionName(ctx));
+      conn.setRequestProperty("x-wb-webapp-access-key", REPORT_KEY);
+      conn.setRequestProperty("Origin", REPORT_ORIGIN);
+      conn.setRequestProperty("Prefer", "return=minimal");
       OutputStream os = conn.getOutputStream();
       os.write(bytes);
       os.close();

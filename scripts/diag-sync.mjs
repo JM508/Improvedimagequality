@@ -1,0 +1,220 @@
+#!/usr/bin/env node
+/* ══════════════════════════════════════════════════════════════
+   异常上报 → GitHub Issue 同步脚本（GitHub Actions 定时运行）
+   ──────────────────────────────────────────────────────────────
+   1. 从云服务数据面拉取 synced_at 为空的 diag_reports 行；
+   2. 按指纹（level|tag|msg 的 md5 前 16 位）去重：
+      · 没有对应 Issue → 新建（带 app-diag 标签）；
+      · 已有且打开 → 超过 12 小时才补一条评论，避免刷屏；
+      · 已有但已关闭 → 重新打开并评论「再次出现」；
+   3. 处理完把行标为 synced_at；标记失败下次重跑，去重保证不重复开单。
+   环境变量：GITHUB_TOKEN / GITHUB_REPOSITORY / DIAG_API / DIAG_KEY
+   ══════════════════════════════════════════════════════════════ */
+import { createHash } from "node:crypto";
+
+const API = (process.env.DIAG_API || "https://wow-blog.app.workbuddy.host/.cloud/database/rest").replace(/\/+$/, "");
+const KEY = process.env.DIAG_KEY || "";
+const ORIGIN = "https://wow-blog.app.workbuddy.host";
+const TOKEN = process.env.GITHUB_TOKEN || "";
+const REPO = process.env.GITHUB_REPOSITORY || "";
+const LABEL = "app-diag";
+const FETCH_LIMIT = 20;
+const MAX_NEW_ISSUES = 8;
+const COMMENT_GAP_MS = 12 * 3600 * 1000;
+
+if (!TOKEN || !REPO || !KEY) {
+  console.error("缺少环境变量：GITHUB_TOKEN / GITHUB_REPOSITORY / DIAG_KEY");
+  process.exit(2);
+}
+
+async function cloud(path, init = {}) {
+  const r = await fetch(API + path, {
+    ...init,
+    headers: {
+      "x-wb-webapp-access-key": KEY,
+      "Origin": ORIGIN,
+      ...(init.body ? { "Content-Type": "application/json" } : {}),
+      ...(init.headers || {}),
+    },
+  });
+  const txt = await r.text();
+  if (!r.ok) {
+    throw new Error(`云数据面 ${init.method || "GET"} ${path} -> HTTP ${r.status} ${txt.slice(0, 200)}`);
+  }
+  return txt ? JSON.parse(txt) : null;
+}
+
+async function gh(method, path, body) {
+  const r = await fetch("https://api.github.com" + path, {
+    method,
+    headers: {
+      "Accept": "application/vnd.github+json",
+      "Authorization": `Bearer ${TOKEN}`,
+      "X-GitHub-Api-Version": "2022-11-28",
+      "User-Agent": "wow-diag-sync",
+      ...(body ? { "Content-Type": "application/json" } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const txt = await r.text();
+  let data = null;
+  try { data = txt ? JSON.parse(txt) : null; } catch (e) { /* 非 JSON 响应 */ }
+  return { ok: r.ok, status: r.status, data };
+}
+
+function sigOf(row) {
+  return createHash("md5").update(`${row.level}|${row.tag}|${row.msg}`).digest("hex").slice(0, 16);
+}
+
+function markerOf(sig) {
+  return `<!-- diag-sig:${sig} -->`;
+}
+
+function findSig(body) {
+  const m = /<!-- diag-sig:([0-9a-f]{16}) -->/.exec(String(body || ""));
+  return m ? m[1] : "";
+}
+
+function oneLine(s, max) {
+  const t = String(s || "").replace(/\s+/g, " ").trim();
+  return t.length > max ? t.slice(0, max - 1) + "…" : t;
+}
+
+function buildBody(row, sig) {
+  const msg = String(row.msg || "").replace(/<!--/g, "< !--").replace(/-->/g, "-- >").trim();
+  return [
+    `### ${row.level} · ${row.tag}`,
+    "",
+    "| 项 | 值 |",
+    "|---|---|",
+    `| 应用版本 | ${row.ver}（vc${row.vc}） |`,
+    `| 发生时间 | ${row.ts || "-"} |`,
+    `| 机型 | ${row.model || "-"} |`,
+    `| 系统 | ${row.os || "-"} |`,
+    `| ColorOS | ${row.cos || "-"} |`,
+    `| 上报入库 | ${row.created_at || "-"} |`,
+    "",
+    "<details><summary>异常摘要</summary>",
+    "",
+    "~~~text",
+    msg,
+    "~~~",
+    "",
+    "</details>",
+    "",
+    markerOf(sig),
+  ].join("\n");
+}
+
+async function ensureLabel() {
+  const r = await gh("POST", `/repos/${REPO}/labels`, {
+    name: LABEL,
+    color: "0e8a16",
+    description: "画质提升应用自动上报的异常",
+  });
+  if (!r.ok && r.status !== 422) {
+    console.warn(`创建标签失败（忽略）：HTTP ${r.status}`);
+  }
+}
+
+async function loadIssues() {
+  const map = new Map();
+  for (let page = 1; page <= 5; page++) {
+    const r = await gh(
+      "GET",
+      `/repos/${REPO}/issues?state=all&labels=${encodeURIComponent(LABEL)}&per_page=100&page=${page}&sort=created&direction=desc`
+    );
+    if (!r.ok || !Array.isArray(r.data)) {
+      console.warn(`读取已有 Issue 失败：HTTP ${r.status}`);
+      break;
+    }
+    for (const it of r.data) {
+      if (it.pull_request) continue;
+      const sig = findSig(it.body);
+      if (!sig) continue;
+      const prev = map.get(sig);
+      if (!prev || (prev.state === "closed" && it.state === "open")) map.set(sig, it);
+    }
+    if (r.data.length < 100) break;
+  }
+  return map;
+}
+
+async function main() {
+  const rows = await cloud(`/diag_reports?synced_at=is.null&order=id.asc&limit=${FETCH_LIMIT}`);
+  if (!Array.isArray(rows) || rows.length === 0) {
+    console.log("没有待同步的异常上报");
+    return;
+  }
+  console.log(`待同步 ${rows.length} 条`);
+  await ensureLabel();
+  const existing = await loadIssues();
+  const doneIds = [];
+  let created = 0, commented = 0, skipped = 0;
+
+  for (const row of rows) {
+    const sig = sigOf(row);
+    const it = existing.get(sig);
+    try {
+      if (it) {
+        if (it.state === "open") {
+          const age = Date.now() - Date.parse(it.updated_at || 0);
+          if (age > COMMENT_GAP_MS) {
+            const c = await gh("POST", `/repos/${REPO}/issues/${it.number}/comments`, {
+              body: `再次出现：${row.ver}（vc${row.vc}）· ${row.model || "-"} · ${row.created_at || row.ts}`,
+            });
+            if (c.ok) {
+              commented++;
+              it.updated_at = new Date().toISOString();
+            }
+          } else {
+            skipped++;
+          }
+        } else {
+          await gh("PATCH", `/repos/${REPO}/issues/${it.number}`, { state: "open" });
+          await gh("POST", `/repos/${REPO}/issues/${it.number}/comments`, {
+            body: `问题再次出现：${row.ver}（vc${row.vc}）· ${row.model || "-"} · ${row.created_at || row.ts}`,
+          });
+          it.state = "open";
+          it.updated_at = new Date().toISOString();
+          commented++;
+        }
+        doneIds.push(row.id);
+        continue;
+      }
+      if (created >= MAX_NEW_ISSUES) {
+        skipped++;
+        continue;
+      }
+      const title = `[应用异常] ${row.level} · ${row.tag} · ${oneLine(row.msg, 48)}`;
+      const r = await gh("POST", `/repos/${REPO}/issues`, {
+        title,
+        body: buildBody(row, sig),
+        labels: [LABEL],
+      });
+      if (!r.ok) {
+        console.warn(`新建 Issue 失败：HTTP ${r.status} ${(r.data && r.data.message) || ""}`);
+        continue;
+      }
+      existing.set(sig, r.data);
+      created++;
+      doneIds.push(row.id);
+    } catch (e) {
+      console.warn(`处理上报 #${row.id} 失败：${e && e.message ? e.message : e}`);
+    }
+  }
+
+  if (doneIds.length) {
+    await cloud(`/diag_reports?id=in.(${doneIds.join(",")})`, {
+      method: "PATCH",
+      headers: { "Prefer": "return=minimal" },
+      body: JSON.stringify({ synced_at: new Date().toISOString() }),
+    });
+  }
+  console.log(`完成：新建 ${created}，更新/评论 ${commented}，跳过 ${skipped}，标记已同步 ${doneIds.length}`);
+}
+
+main().catch((e) => {
+  console.error("同步失败：", e && e.stack ? e.stack : e);
+  process.exit(1);
+});
