@@ -501,13 +501,12 @@
       var p = perfCfg();
       var maxSide = Math.max(bmp.width, bmp.height);
       if (p && p.memGuard && maxSide > p.memLimit) {
-        var msg = "图片长边 " + maxSide + " 像素，超过内存保护阈值 " + p.memLimit
-          + "，继续可能导致应用闪退。仍要处理吗？";
+        var msg = window.__wowI18n.t("t_mem_warn", { side: maxSide, limit: p.memLimit });
         var ok = true;
         try { ok = window.confirm(msg); } catch (e) { ok = false; }
         if (!ok) {
           try { bmp.close(); } catch (e) {}
-          say("已跳过这张超大图，可在「性能与内存保护」里调整阈值");
+          say(window.__wowI18n.t("t_mem_skip"));
           return;
         }
       }
