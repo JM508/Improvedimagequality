@@ -240,6 +240,8 @@ const I18N = {
     hist_pick_aria: "选择这张图",
     hist_date: "{m}月{d}日 {h}:{min}",
     update_size: "安装包 {size}",
+    t_mem_warn: "图片长边 {side} 像素，超过内存保护阈值 {limit}，继续可能导致应用闪退。仍要处理吗？",
+    t_mem_skip: "已跳过这张超大图，可在「性能与内存保护」里调整阈值",
   },
 
   "zh-TW": {
@@ -480,6 +482,8 @@ const I18N = {
     hist_pick_aria: "選擇這張圖",
     hist_date: "{m}月{d}日 {h}:{min}",
     update_size: "安裝包 {size}",
+    t_mem_warn: "圖片長邊 {side} 像素，超過記憶體保護閾值 {limit}，繼續可能導致應用程式閃退。仍要處理嗎？",
+    t_mem_skip: "已跳過這張超大圖，可在「效能與記憶體保護」裡調整閾值",
   },
 
   en: {
@@ -720,6 +724,8 @@ const I18N = {
     hist_pick_aria: "Select this image",
     hist_date: "{m}/{d} {h}:{min}",
     update_size: "Installer {size}",
+    t_mem_warn: "The long edge is {side} px, above the memory protection limit of {limit}. Continuing may crash the app. Process it anyway?",
+    t_mem_skip: "Skipped this oversized image. You can adjust the limit in Performance & Memory.",
   },
 
   ja: {
@@ -960,6 +966,8 @@ const I18N = {
     hist_pick_aria: "この画像を選択",
     hist_date: "{m}月{d}日 {h}:{min}",
     update_size: "インストーラー {size}",
+    t_mem_warn: "画像の長辺は {side} px で、メモリ保護のしきい値 {limit} を超えています。続けるとアプリがクラッシュする可能性があります。処理しますか？",
+    t_mem_skip: "この巨大な画像をスキップしました。「パフォーマンスとメモリ保護」でしきい値を調整できます",
   },
 
   es: {
@@ -1200,6 +1208,8 @@ const I18N = {
     hist_pick_aria: "Seleccionar esta imagen",
     hist_date: "{d}/{m} {h}:{min}",
     update_size: "Instalador {size}",
+    t_mem_warn: "El lado largo mide {side} px y supera el límite de protección de memoria de {limit}. Si continúas, la app podría cerrarse. ¿Procesarla de todos modos?",
+    t_mem_skip: "Se omitió esta imagen demasiado grande. Puedes ajustar el límite en Rendimiento y memoria.",
   },
 
   hi: {
@@ -1440,6 +1450,8 @@ const I18N = {
     hist_pick_aria: "यह छवि चुनें",
     hist_date: "{d}/{m} {h}:{min}",
     update_size: "इंस्टॉलर {size}",
+    t_mem_warn: "छवि का लंबा किनारा {side} px है, जो मेमोरी सुरक्षा सीमा {limit} से अधिक है। जारी रखने पर ऐप क्रैश हो सकता है। क्या फिर भी प्रोसेस करें?",
+    t_mem_skip: "यह बहुत बड़ी छवि छोड़ दी गई। आप प्रदर्शन और मेमोरी सुरक्षा में सीमा बदल सकते हैं।",
   }
 };
 
