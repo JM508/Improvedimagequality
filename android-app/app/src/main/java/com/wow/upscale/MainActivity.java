@@ -1856,6 +1856,18 @@ public class MainActivity extends Activity {
       Diag.clear(MainActivity.this);
     }
 
+    /* 有异常自动上报。默认开；关掉后 ERROR / CRASH 只落本地日志 */
+    @JavascriptInterface
+    public boolean getAutoReportDiag() {
+      return Diag.autoReport(MainActivity.this);
+    }
+
+    @JavascriptInterface
+    public void setAutoReportDiag(boolean on) {
+      Diag.setAutoReport(MainActivity.this, on);
+      Diag.info("Diag", "异常自动上报=" + (on ? "开" : "关"));
+    }
+
     @JavascriptInterface
     public boolean getAutoUpdate() {
       return Diag.autoCheck(MainActivity.this);

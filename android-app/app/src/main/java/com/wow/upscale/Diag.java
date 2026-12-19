@@ -27,6 +27,8 @@ import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.lang.reflect.Method;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.net.URLEncoder;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -37,6 +39,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -67,6 +70,23 @@ public final class Diag {
   private static final String PREF = "wow_settings";
   private static final String K_AUTO = "auto_check_update";
   private static final String K_CLEAN_APK = "auto_clean_apk";
+  private static final String K_REPORT = "auto_report_diag";
+  private static final String K_REPORT_TS = "diag_report_ts";
+
+  /* 异常自动上报：ERROR / CRASH 落盘后异步 POST 到主站 /api/diag。
+     失败不写日志（否则递归），每条只报一次；启动时把上次进程没报出去的
+     最近几条补报一遍。开关默认开，存在 wow_settings 里。 */
+  private static final String REPORT_URL = "https://wow-d9s.pages.dev/api/diag";
+  private static final int REPORT_TIMEOUT_MS = 4000;
+  private static final int REPORT_MAX_PER_RUN = 5;
+  private static final int REPORT_MAX_PER_PROCESS = 20;
+  private static final AtomicInteger REPORT_BUDGET = new AtomicInteger(REPORT_MAX_PER_PROCESS);
+  private static final Set<String> REPORTED = ConcurrentHashMap.newKeySet();
+  private static final ExecutorService REPORTER = Executors.newSingleThreadExecutor(r -> {
+    Thread t = new Thread(r, "Wow-DiagReport");
+    t.setDaemon(true);
+    return t;
+  });
 
   private static final Object FILE_LOCK = new Object();
   private static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> {
@@ -109,6 +129,11 @@ public final class Diag {
       crashHooked = true;
     }
     info("App", "进程启动");
+    final Context bootCtx = appContext;
+    try {
+      REPORTER.execute(() -> flushPending(bootCtx));
+    } catch (Throwable ignore) {
+    }
   }
 
   public static void registerSecrets(Iterable<String> values) {
@@ -180,6 +205,21 @@ public final class Diag {
         fo.close();
       } catch (Throwable ignore) {
       }
+    }
+    if ("ERROR".equals(level) || "CRASH".equals(level)) {
+      StringBuilder rb = new StringBuilder();
+      rb.append(redact(message == null ? "" : message.trim()));
+      if (t != null) {
+        StringWriter sw = new StringWriter();
+        t.printStackTrace(new PrintWriter(sw));
+        String[] lines = redact(sw.toString()).split("\n");
+        int n = Math.min(lines.length, 12);
+        for (int i = 0; i < n; i++) {
+          if (lines[i].trim().isEmpty()) continue;
+          rb.append('\n').append(lines[i].trim());
+        }
+      }
+      reportAsync(ctx, level, safeTag, rb.toString(), ts);
     }
   }
 
@@ -318,6 +358,7 @@ public final class Diag {
         .append(" / 锁屏保活=").append(p.getBoolean("keep_awake", false) ? "开" : "关")
         .append(" / 自动检查更新=").append(p.getBoolean(K_AUTO, true) ? "开" : "关")
         .append(" / 清除旧版安装包=").append(p.getBoolean(K_CLEAN_APK, true) ? "开" : "关")
+        .append(" / 异常自动上报=").append(p.getBoolean(K_REPORT, true) ? "开" : "关")
         .append('\n');
     String dir = p.getString("save_dir", "");
     sb.append("保存目录: ").append(dir == null || dir.isEmpty() ? "下载/Wow画质提升" : "自定义目录").append('\n');
@@ -445,6 +486,109 @@ public final class Diag {
 
   public static void setAutoCheck(Context ctx, boolean on) {
     ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putBoolean(K_AUTO, on).apply();
+  }
+
+  /* 异常自动上报开关。默认开 */
+  public static boolean autoReport(Context ctx) {
+    return ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean(K_REPORT, true);
+  }
+
+  public static void setAutoReport(Context ctx, boolean on) {
+    ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putBoolean(K_REPORT, on).apply();
+  }
+
+  /* ERROR / CRASH 落盘后调用。每条只报一次，每进程有预算上限；
+     网络失败静默返回，不写日志（写日志又会触发上报，成死循环）。 */
+  private static void reportAsync(Context ctx, String level, String tag, String msg, String ts) {
+    if (ctx == null || msg == null || msg.isEmpty()) return;
+    if (!autoReport(ctx)) return;
+    String sig = level + "|" + tag + "|" + msg;
+    if (!REPORTED.add(sig)) return;
+    if (REPORT_BUDGET.decrementAndGet() < 0) return;
+    try {
+      REPORTER.execute(() -> {
+        if (postReport(ctx, level, tag, msg, ts)) markReported(ctx, ts);
+      });
+    } catch (Throwable ignore) {
+    }
+  }
+
+  /* 上次进程里产生、但没来得及报出去的异常，启动时补报最近几条。
+     断网时第一条就会失败，直接停手，不一条条等超时。 */
+  private static void flushPending(Context ctx) {
+    if (ctx == null || !autoReport(ctx)) return;
+    String raw = readRaw(ctx);
+    if (raw.isEmpty()) return;
+    SharedPreferences p = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
+    String last = p.getString(K_REPORT_TS, "");
+    if (last == null) last = "";
+    List<String[]> pending = new ArrayList<>();
+    for (String line : raw.split("\n")) {
+      Matcher m = ENTRY.matcher(line);
+      if (!m.matches()) continue;
+      String lv = m.group(2);
+      if (!"ERROR".equals(lv) && !"CRASH".equals(lv)) continue;
+      String ts = m.group(1);
+      if (ts.compareTo(last) <= 0) continue;
+      String msg = m.group(4);
+      if (msg == null || msg.trim().isEmpty()) continue;
+      pending.add(new String[]{ts, lv, m.group(3).trim(), msg});
+    }
+    int from = Math.max(0, pending.size() - REPORT_MAX_PER_RUN);
+    for (int i = from; i < pending.size(); i++) {
+      String[] it = pending.get(i);
+      if (!postReport(ctx, it[1], it[2], it[3], it[0])) break;
+      markReported(ctx, it[0]);
+    }
+  }
+
+  private static void markReported(Context ctx, String ts) {
+    if (ctx == null || ts == null || ts.isEmpty()) return;
+    SharedPreferences p = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
+    String old = p.getString(K_REPORT_TS, "");
+    if (old == null) old = "";
+    if (ts.compareTo(old) > 0) p.edit().putString(K_REPORT_TS, ts).apply();
+  }
+
+  /* 发一条脱敏摘要。成功返回 true；任何失败都静默返回 false。 */
+  private static boolean postReport(Context ctx, String level, String tag, String msg, String ts) {
+    HttpURLConnection conn = null;
+    try {
+      JSONObject o = new JSONObject();
+      o.put("app", "wow-upscale");
+      o.put("ver", versionName(ctx));
+      o.put("vc", versionCode(ctx));
+      o.put("level", level);
+      o.put("tag", tag == null ? "-" : tag);
+      o.put("ts", ts == null ? "" : ts);
+      String body = redact(msg == null ? "" : msg.trim());
+      if (body.length() > 2000) body = body.substring(0, 2000);
+      if (body.isEmpty()) return false;
+      o.put("msg", body);
+      o.put("model", (Build.MANUFACTURER + " " + Build.MODEL).trim());
+      o.put("os", "Android " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")");
+      String cos = colorOsVersion();
+      if (!cos.isEmpty()) o.put("cos", cos);
+      byte[] bytes = o.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+      conn = (HttpURLConnection) new URL(REPORT_URL).openConnection();
+      conn.setConnectTimeout(REPORT_TIMEOUT_MS);
+      conn.setReadTimeout(REPORT_TIMEOUT_MS);
+      conn.setRequestMethod("POST");
+      conn.setDoOutput(true);
+      conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+      conn.setRequestProperty("User-Agent", "WowUpscale/" + versionName(ctx));
+      OutputStream os = conn.getOutputStream();
+      os.write(bytes);
+      os.close();
+      int code = conn.getResponseCode();
+      return code >= 200 && code < 300;
+    } catch (Throwable ignore) {
+      return false;
+    } finally {
+      if (conn != null) {
+        try { conn.disconnect(); } catch (Throwable ignore) {}
+      }
+    }
   }
 
   /* 装完新版后是否自动清掉 cache 里旧的安装包。默认开 */
