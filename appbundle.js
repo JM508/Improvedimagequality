@@ -1641,9 +1641,9 @@ const SETTINGS_JS = `
     var d = null;
     try { d = raw ? JSON.parse(raw) : null; } catch (e) { d = null; }
     var custom = !!(d && d.custom);
-    /* 默认目录名是文件系统里的真实路径（Download/Wow画质提升），六语同值不翻译；
+    /* 保存目录名是文件系统真实路径（Download/Wow画质提升），不走多语言翻译；
        自定义目录是用户自己选的名字，保留原生 label。 */
-    if (dirS) dirS.textContent = custom ? (d.label || "") : tr("save_dir_default");
+    if (dirS) dirS.textContent = custom ? (d.label || "") : "Download/Wow画质提升";
     if (dirReset) dirReset.hidden = !custom;
   }
   if (dirRow) {
