@@ -1,7 +1,8 @@
 /* 把 tools.js 里的中文动态文案替换成多语言 t() 调用。
    只作用于应用包里的副本，站点用的 repo/public/tools.js 不动。 */
 function localizeTools(src) {
-  let s = src;
+  /* 源码在 Windows 下可能是 CRLF；统一成 LF，多行文案的替换才稳定。 */
+  let s = src.replace(/\r\n/g, "\n");
   const T = (key, vars) => "window.__wowI18n.t(" + JSON.stringify(key) +
     (vars ? ", " + vars : "") + ")";
 
@@ -53,6 +54,10 @@ function localizeTools(src) {
       '} catch (e) { say(' + T("t_pack_fail") + '); }'],
     ['say("完成，可以保存了");',
       'say(' + T("t_done") + ');'],
+    ['var msg = "图片长边 " + maxSide + " 像素，超过内存保护阈值 " + p.memLimit\n          + "，继续可能导致应用闪退。仍要处理吗？";',
+      'var msg = ' + T("t_mem_warn", "{ side: maxSide, limit: p.memLimit }") + ';'],
+    ['say("已跳过这张超大图，可在「性能与内存保护」里调整阈值");',
+      'say(' + T("t_mem_skip") + ');'],
     ['window.WowNative.notifyProgress(pct, "画质提升");',
       'window.WowNative.notifyProgress(pct, ' + T("t_notif_title") + ');']
   ];
