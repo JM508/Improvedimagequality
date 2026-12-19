@@ -651,6 +651,7 @@ html[data-theme="dark"] .tool-fileinfo { color: var(--accent, #8fb8ff); backgrou
 .st-diag-fold .st-chev { color: var(--secondary, #8e8e93); transition: transform 0.16s ease; }
 .st-diag-fold[aria-expanded="true"] .st-chev { transform: rotate(90deg); }
 .st-diag-fold[hidden] { display: none; }
+.st-diag-fold-n { margin-left: 6px; font-weight: 500; font-size: 12.5px; color: var(--secondary, #8e8e93); }
 .st-diag-env {
   margin: 0 0 12px; padding: 12px; border-radius: 10px;
   background: var(--entry, #fff);
@@ -1362,6 +1363,13 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
         <button type="button" class="st-diag-btn" id="st-diag-share">分享文件</button>
         <button type="button" class="st-diag-btn is-primary" id="st-diag-save">保存到下载</button>
       </div>
+      <button type="button" class="st-diag-fold" id="st-diag-log-toggle" aria-expanded="false"
+              aria-controls="st-diag-list">
+        <span>日志记录<span class="st-diag-fold-n" id="st-diag-log-n"></span></span>
+        <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
+             stroke="currentColor" stroke-width="2" stroke-linecap="round"
+             stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
+      </button>
       <div class="st-diag-list" id="st-diag-list" hidden></div>
       <p class="st-diag-empty" id="st-diag-empty">暂无运行或异常记录</p>
     </div>
@@ -2169,15 +2177,19 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
     try { n = Number(window.WowNative.diagCount()) || 0; } catch (e) {}
     diagCountEl.textContent = n > 0 ? n + " 条异常" : "查看";
   }
+  var diagLogOpen = false;
   function renderDiag() {
     var env = document.getElementById("st-diag-env");
     var list = document.getElementById("st-diag-list");
     var empty = document.getElementById("st-diag-empty");
     var opt = document.getElementById("st-diag-opt");
     var envToggle = document.getElementById("st-diag-env-toggle");
+    var logToggle = document.getElementById("st-diag-log-toggle");
+    var logN = document.getElementById("st-diag-log-n");
     if (!canDiag()) {
       if (opt) opt.hidden = true;
       if (envToggle) envToggle.hidden = true;
+      if (logToggle) logToggle.hidden = true;
       if (env) { env.hidden = false; env.textContent = "当前环境没有本地日志（桌面版或网页版）。"; }
       if (list) { list.hidden = true; list.innerHTML = ""; }
       if (empty) empty.hidden = false;
@@ -2241,9 +2253,12 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
         row.appendChild(msg);
         list.appendChild(row);
       }
-      list.hidden = items.length === 0;
+      list.hidden = items.length === 0 || !diagLogOpen;
     }
-    if (empty) empty.hidden = items.length > 0;
+    var hasItems = items.length > 0;
+    if (logToggle) logToggle.hidden = !hasItems;
+    if (logN) logN.textContent = hasItems ? " · " + items.length + " 条" : "";
+    if (empty) empty.hidden = hasItems;
     refreshDiagCount();
   }
   /* 环境信息折叠：默认收起，点标题展开 */
@@ -2253,6 +2268,15 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
     var open = envToggle.getAttribute("aria-expanded") === "true";
     envToggle.setAttribute("aria-expanded", open ? "false" : "true");
     if (env) env.hidden = open;
+  });
+
+  /* 日志记录折叠：默认收起，点标题展开 */
+  var logToggle = document.getElementById("st-diag-log-toggle");
+  if (logToggle) logToggle.addEventListener("click", function () {
+    var list = document.getElementById("st-diag-list");
+    diagLogOpen = logToggle.getAttribute("aria-expanded") !== "true";
+    logToggle.setAttribute("aria-expanded", diagLogOpen ? "true" : "false");
+    if (list) list.hidden = !diagLogOpen || list.children.length === 0;
   });
 
   /* 有异常自动上报：默认开。状态存原生 SharedPreferences，
