@@ -1759,7 +1759,7 @@ const SETTINGS_JS = `
       if (opt) opt.hidden = true;
       if (envToggle) envToggle.hidden = true;
       if (logToggle) logToggle.hidden = true;
-      if (env) { env.hidden = false; env.textContent = "当前环境没有本地日志（桌面版或网页版）。"; }
+      if (env) { env.hidden = false; env.textContent = tr("diag_no_local_log"); }
       if (list) { list.hidden = true; list.innerHTML = ""; }
       if (empty) empty.hidden = false;
       return;
@@ -1826,7 +1826,7 @@ const SETTINGS_JS = `
     }
     var hasItems = items.length > 0;
     if (logToggle) logToggle.hidden = !hasItems;
-    if (logN) logN.textContent = hasItems ? " · " + items.length + " 条" : "";
+    if (logN) logN.textContent = hasItems ? tr("diag_log_count", { n: items.length }) : "";
     if (empty) empty.hidden = hasItems;
     refreshDiagCount();
   }
@@ -1875,17 +1875,17 @@ const SETTINGS_JS = `
   }
   var diagCopy = document.getElementById("st-diag-copy");
   if (diagCopy) diagCopy.addEventListener("click", function () {
-    if (!canDiag()) { toast("当前环境不支持复制诊断日志"); return; }
+    if (!canDiag()) { toast(tr("toast_copy_unsupported")); return; }
     window.WowNative.diagCopy(perfExtra());
   });
   var diagShare = document.getElementById("st-diag-share");
   if (diagShare) diagShare.addEventListener("click", function () {
-    if (!canDiag()) { toast("当前环境不支持分享诊断日志"); return; }
+    if (!canDiag()) { toast(tr("toast_share_unsupported")); return; }
     window.WowNative.diagShare(perfExtra());
   });
   var diagSave = document.getElementById("st-diag-save");
   if (diagSave) diagSave.addEventListener("click", function () {
-    if (!canDiag()) { toast("当前环境不支持导出诊断日志"); return; }
+    if (!canDiag()) { toast(tr("toast_export_unsupported")); return; }
     window.WowNative.diagExport(perfExtra());
   });
   var diagClear = document.getElementById("st-diag-clear");
@@ -1897,7 +1897,7 @@ const SETTINGS_JS = `
         try { window.WowNative.diagClear(); } catch (e) {}
         renderDiag();
         refreshDiagCount();
-        toast("诊断日志已清空");
+        toast(tr("toast_diag_cleared"));
       });
   });
 
@@ -2079,7 +2079,8 @@ const SETTINGS_JS = `
     try { r = JSON.parse(window.WowNative.clearOldApks() || "{}"); } catch (e) { r = null; }
     var n = r ? Number(r.count) || 0 : 0;
     var b = r ? Number(r.bytes) || 0 : 0;
-    if (n > 0) toast("已清除 " + n + " 个安装包" + (b > 0 ? "，释放 " + sizeText(b) : ""));
+    if (n > 0) toast(tr("toast_apk_cleared", { n: n })
+      + (b > 0 ? tr("toast_apk_freed", { m: sizeText(b) }) : ""));
   }
   function setClean(on) {
     try { window.localStorage.setItem(CLEAN_KEY, on ? "1" : "0"); } catch (e) {}
@@ -2602,7 +2603,7 @@ const SETTINGS_JS = `
       var cells = histGrid.querySelectorAll(".tool-hist-cell");
       for (var i = 0; i < cells.length; i++) {
         cells[i].classList.remove("is-sel");
-        cells[i].setAttribute("aria-label", "查看这张图");
+        cells[i].setAttribute("aria-label", tr("hist_view_aria"));
       }
     }
     syncPickUi();
@@ -2613,13 +2614,13 @@ const SETTINGS_JS = `
     histList = list;
     histGrid.innerHTML = "";
     histEmpty.hidden = list.length > 0;
-    if (histCount) histCount.textContent = list.length ? (list.length + " 张") : "";
+    if (histCount) histCount.textContent = list.length ? tr("hist_count", { n: list.length }) : "";
     for (var i = 0; i < list.length; i++) {
       (function (it) {
         var cell = document.createElement("button");
         cell.type = "button";
         cell.className = "tool-hist-cell" + (picked[it.id] ? " is-sel" : "");
-        cell.setAttribute("aria-label", picking ? "选择这张图" : "查看这张图");
+        cell.setAttribute("aria-label", tr(picking ? "hist_pick_aria" : "hist_view_aria"));
         var im = document.createElement("img");
         im.alt = "";
         im.loading = "lazy";
@@ -2657,7 +2658,7 @@ const SETTINGS_JS = `
 
   function openView(id, it) {
     var d = native("historyLoad", id);
-    if (!d) { toast("这张图已经不在本机了"); loadHist(); return; }
+    if (!d) { toast(tr("toast_hist_missing")); loadHist(); return; }
     viewId = id;
     if (viewImg) viewImg.src = d;
     if (viewMeta) {
@@ -2717,7 +2718,7 @@ const SETTINGS_JS = `
       var cells = histGrid ? histGrid.querySelectorAll(".tool-hist-cell") : [];
       for (var i = 0; i < cells.length; i++) {
         cells[i].classList.remove("is-sel");
-        cells[i].setAttribute("aria-label", picking ? "选择这张图" : "查看这张图");
+        cells[i].setAttribute("aria-label", tr(picking ? "hist_pick_aria" : "hist_view_aria"));
       }
       syncPickUi();
     });
@@ -2739,7 +2740,7 @@ const SETTINGS_JS = `
           picked = Object.create(null);
           syncPickUi();
           loadHist();
-          toast("已删除 " + ids.length + " 张");
+          toast(tr("toast_hist_deleted", { n: ids.length }));
         });
     });
   }
