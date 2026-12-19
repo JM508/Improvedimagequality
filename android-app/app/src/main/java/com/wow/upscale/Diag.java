@@ -365,7 +365,7 @@ public final class Diag {
         .append(" / 异常自动上报=").append(p.getBoolean(K_REPORT, true) ? "开" : "关")
         .append('\n');
     String dir = p.getString("save_dir", "");
-    sb.append("保存目录: ").append(dir == null || dir.isEmpty() ? "下载/Wow画质提升" : "自定义目录").append('\n');
+    sb.append("保存目录: ").append(dir == null || dir.isEmpty() ? "Download/Wow画质提升" : "自定义目录").append('\n');
     sb.append("================================");
     return sb.toString();
   }
