@@ -54,6 +54,8 @@
   }
   function setPref(p) {
     try { localStorage.setItem(LANG_KEY, p); } catch (e) {}
+    /* 应用包里设置页装好了镜像钩子；桌面版没有，直接跳过。 */
+    try { if (window.__wowBackupSettings) window.__wowBackupSettings(); } catch (e) {}
   }
   function currentLang() {
     var p = pref();

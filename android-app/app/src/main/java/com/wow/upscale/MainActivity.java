@@ -126,6 +126,9 @@ public class MainActivity extends Activity {
 
   /* 设置项落盘：保存目录的 tree URI，和通知开关状态 */
   private static final String PREF = "wow_settings";
+  /* 页面偏好的原生镜像。APK 升级本身不会清 WebView 的 localStorage，
+     但系统若单独回收 WebView 数据，启动引导就靠这份把设置补回来。 */
+  private static final String PREF_JS_SETTINGS = "js_settings_backup";
   private static final String K_DIR = "save_dir";
   private static final String K_NOTIF = "notify_progress";
   private static final String K_KEEP = "keep_awake";
@@ -1775,6 +1778,26 @@ public class MainActivity extends Activity {
       } catch (Exception ignore) {
       }
       return o.toString();
+    }
+
+    /* 页面偏好的原生镜像。JS 侧只传偏好键的字符串值，不碰历史图片、
+       诊断日志这些本来就在 filesDir 的数据。上限 16KB，防止误传大对象。 */
+    @JavascriptInterface
+    public String getJsSettings() {
+      try {
+        return prefs().getString(PREF_JS_SETTINGS, "");
+      } catch (Throwable e) {
+        return "";
+      }
+    }
+
+    @JavascriptInterface
+    public void setJsSettings(String json) {
+      if (json == null || json.length() > 16 * 1024) return;
+      try {
+        prefs().edit().putString(PREF_JS_SETTINGS, json).apply();
+      } catch (Throwable ignore) {
+      }
     }
 
     /* 诊断日志
