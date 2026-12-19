@@ -2037,10 +2037,11 @@ const SETTINGS_JS = `
         cfDone = null;
         prev(false);
       }
-      document.getElementById("st-cf-title").textContent = title || "";
-      document.getElementById("st-cf-p").textContent = msg || "";
-      document.getElementById("st-cf-ok").textContent = okText || "确定";
-      document.getElementById("st-cf-no").textContent = noText || "取消";
+      /* 调用处传的是中文原文，tr 会反查成 key 再按当前语言取词 */
+      document.getElementById("st-cf-title").textContent = tr(title || "");
+      document.getElementById("st-cf-p").textContent = tr(msg || "");
+      document.getElementById("st-cf-ok").textContent = tr(okText || "确定");
+      document.getElementById("st-cf-no").textContent = tr(noText || "取消");
       cfDone = resolve;
       cf.hidden = false;
     });
