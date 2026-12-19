@@ -291,6 +291,13 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
 .st-lang-row { cursor: pointer; }
 .st-lang-tick { flex: 0 0 auto; color: var(--accent, #0a84ff); visibility: hidden; }
 .st-lang-row.is-on .st-lang-tick { visibility: visible; }
+.st-lang-note {
+  display: flex; align-items: center; gap: 8px;
+  margin: 12px 4px 0; font-size: 12px; line-height: 1.5;
+  color: var(--secondary, #8e8e93);
+}
+.st-lang-note[hidden] { display: none; }
+.st-lang-note svg { flex: 0 0 auto; }
 
 /* 开关：51×31 的胶囊，27 的滑块，深色下也是这一套 */
 .st-sw {
@@ -663,7 +670,7 @@ const SETTINGS_HTML = (aboutList) => `
             <span>主题与外观</span>
             <span class="st-row-s">主题色、动态色彩与深色模式</span>
           </span>
-          <span class="st-row-v" id="st-theme-val">跟随系统</span>
+          <span class="st-row-v" id="st-theme-val">浅色</span>
           <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
                stroke="currentColor" stroke-width="2" stroke-linecap="round"
                stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
@@ -786,21 +793,21 @@ const SETTINGS_HTML = (aboutList) => `
                stroke="currentColor" stroke-width="2" stroke-linecap="round"
                stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 5h5v5"/><path d="M19 5l-8 8"/><path d="M18 13v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
         </button>
-        <button type="button" class="st-row" id="st-feedback">
-          <span class="st-row-t is-col">
-            <span>问题反馈</span>
-            <span class="st-row-s">前往 GitHub 提交 Issue，自动附带机型与脱敏异常摘要</span>
-          </span>
-          <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
-               stroke="currentColor" stroke-width="2" stroke-linecap="round"
-               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
-        </button>
         <button type="button" class="st-row" id="st-go-diag">
           <span class="st-row-t is-col">
             <span>诊断日志</span>
             <span class="st-row-s">查看、复制、分享或导出本地脱敏运行记录</span>
           </span>
           <span class="st-row-v" id="st-diag-count"></span>
+          <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
+               stroke="currentColor" stroke-width="2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
+        </button>
+        <button type="button" class="st-row" id="st-feedback">
+          <span class="st-row-t is-col">
+            <span>问题反馈</span>
+            <span class="st-row-s">前往 GitHub 提交 Issue，自动附带机型与脱敏异常摘要</span>
+          </span>
           <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
                stroke="currentColor" stroke-width="2" stroke-linecap="round"
                stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
@@ -909,9 +916,9 @@ const SETTINGS_HTML = (aboutList) => `
         <p class="st-hint">选择应用的明暗外观</p>
         <div class="st-seg" role="radiogroup" aria-label="外观模式">
           <button type="button" class="st-seg-b" data-mode="follow" role="radio"
-                  aria-checked="true">跟随系统</button>
+                  aria-checked="false">跟随系统</button>
           <button type="button" class="st-seg-b" data-mode="light" role="radio"
-                  aria-checked="false">浅色</button>
+                  aria-checked="true">浅色</button>
           <button type="button" class="st-seg-b" data-mode="dark" role="radio"
                   aria-checked="false">深色</button>
         </div>
@@ -973,6 +980,14 @@ const SETTINGS_HTML = (aboutList) => `
                stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 13l4 4L19 7"/></svg>
         </button>
       </div>
+      <p class="st-lang-note" id="st-lang-note" hidden>
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none"
+             stroke="currentColor" stroke-width="2" stroke-linecap="round"
+             stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <circle cx="12" cy="12" r="9"/><path d="M12 8v5"/><path d="M12 16h.01"/>
+        </svg>
+        <span id="st-lang-note-t"></span>
+      </p>
     </div>
   </section>
 
@@ -1153,7 +1168,7 @@ const SETTINGS_JS = `
   var KEY = "wow.upscale.theme";
   var root = document.documentElement;
   var mq = window.matchMedia("(prefers-color-scheme: dark)");
-  var state = { follow: true, dark: false };
+  var state = { follow: false, dark: false };
   function tr(key, vars) {
     var w = window.__wowI18n;
     return w ? w.t(key, vars) : key;
@@ -1163,7 +1178,7 @@ const SETTINGS_JS = `
     var raw = localStorage.getItem(KEY);
     if (raw) {
       var o = JSON.parse(raw);
-      if (o) { state.follow = o.follow !== false; state.dark = !!o.dark; }
+      if (o) { state.follow = o.follow === true; state.dark = !!o.dark; }
     }
   } catch (e) {}
 
@@ -1427,6 +1442,11 @@ const SETTINGS_JS = `
     }
     var val = document.getElementById("st-lang-val");
     if (val) val.textContent = LANG_LABELS[p] || p;
+    /* 简体中文是原文，不需要提示；其余语言底部说明文案由 AI 翻译 */
+    var note = document.getElementById("st-lang-note");
+    var noteT = document.getElementById("st-lang-note-t");
+    if (note) note.hidden = i18n().current() === "zh-CN";
+    if (noteT) noteT.textContent = i18n().t("ai_translated_note");
   }
   var langBox = document.getElementById("st-lang");
   if (langBox) {

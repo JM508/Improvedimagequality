@@ -1493,7 +1493,7 @@ public class MainActivity extends Activity {
       JSONObject o = new JSONObject();
       try {
         boolean supported = Build.VERSION.SDK_INT >= 31;
-        boolean on = supported && prefs().getBoolean(K_TONE, true);
+        boolean on = supported && prefs().getBoolean(K_TONE, false);
         o.put("supported", supported);
         o.put("dynamic", on);
         o.put("accent", on ? systemAccent() : DEFAULT_ACCENT);
@@ -2051,6 +2051,9 @@ public class MainActivity extends Activity {
               throw new IOException("下载到的是 v" + ap.versionName + "（" + apCode
                   + "），不是要装的 v" + expectCode + "，已删除");
             }
+            /* 校验通过的安装包在保存目录留一份，方便用户自己找到；
+               这一步失败只记日志，安装照常走缓存里那份。 */
+            copyApkToSaveDir(out, "wow-upscale-v" + expectCode + ".apk");
             JSONObject d = new JSONObject();
             d.put("bytes", got);
             d.put("sha256", actual);
@@ -2560,6 +2563,52 @@ public class MainActivity extends Activity {
       if (kids != null) for (File k : kids) deleteTree(k);
     }
     f.delete();
+  }
+
+  /* 把校验过的安装包复制到用户选的保存目录：SAF 目录走 DocumentsContract，
+     默认目录走 MediaStore / 外部下载目录。失败只记日志，不影响安装。 */
+  private void copyApkToSaveDir(File apk, String name) {
+    InputStream in = null;
+    OutputStream os = null;
+    try {
+      String tree = prefs().getString(K_DIR, "");
+      if (tree != null && !tree.isEmpty()) {
+        Uri root = Uri.parse(tree);
+        Uri dir = DocumentsContract.buildDocumentUriUsingTree(root,
+            DocumentsContract.getTreeDocumentId(root));
+        Uri file = DocumentsContract.createDocument(getContentResolver(), dir,
+            "application/vnd.android.package-archive", name);
+        if (file == null) throw new IOException("无法在保存目录创建安装包");
+        os = getContentResolver().openOutputStream(file);
+      } else if (Build.VERSION.SDK_INT >= 29) {
+        ContentValues cv = new ContentValues();
+        cv.put(MediaStore.Downloads.DISPLAY_NAME, name);
+        cv.put(MediaStore.Downloads.MIME_TYPE, "application/vnd.android.package-archive");
+        cv.put(MediaStore.MediaColumns.RELATIVE_PATH,
+            Environment.DIRECTORY_DOWNLOADS + "/" + SAVE_SUB);
+        Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+        if (uri == null) throw new IOException("无法在下载目录创建安装包");
+        os = getContentResolver().openOutputStream(uri);
+      } else {
+        File base = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+        if (base == null) throw new IOException("找不到可写目录");
+        File d = new File(base, SAVE_SUB);
+        if (!d.exists() && !d.mkdirs()) throw new IOException("无法创建保存目录");
+        os = new FileOutputStream(new File(d, name));
+      }
+      if (os == null) throw new IOException("无法写入保存目录");
+      in = new FileInputStream(apk);
+      byte[] buf = new byte[65536];
+      int n;
+      while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+      os.flush();
+      Diag.info("Update", "安装包已复制到保存目录: " + name);
+    } catch (Throwable e) {
+      Diag.warn("Update", "安装包放进保存目录失败: " + e.getMessage(), null);
+    } finally {
+      if (in != null) try { in.close(); } catch (IOException ignore) {}
+      if (os != null) try { os.close(); } catch (IOException ignore) {}
+    }
   }
 
   /* 写进 SAF 选中的目录；失败返回 null（调用方退回「下载」） */
