@@ -219,6 +219,13 @@ const I18N = {
     px_4000: "4000 像素",
     px_6000: "6000 像素",
     ai_translated_note: "使用了 AI 翻译",
+    tool_models_aria: "画质提升模型",
+    tool_drop_aria: "选择一张图片，也可以把图片拖到这里",
+    tool_preview_alt: "已选择的图片预览",
+    tile_aria: "分块大小",
+    tol_view_alt: "历史记录中的图片",
+    diag_badge: "条异常",
+    diag_view: "查看",
   },
 
   "zh-TW": {
@@ -438,6 +445,13 @@ const I18N = {
     px_4000: "4000 像素",
     px_6000: "6000 像素",
     ai_translated_note: "本翻譯由 AI 完成",
+    tool_models_aria: "畫質提升模型",
+    tool_drop_aria: "選擇一張圖片，也可以把圖片拖到這裡",
+    tool_preview_alt: "已選擇的圖片預覽",
+    tile_aria: "區塊大小",
+    tol_view_alt: "歷史記錄中的圖片",
+    diag_badge: "條異常",
+    diag_view: "查看",
   },
 
   en: {
@@ -657,6 +671,13 @@ const I18N = {
     px_4000: "4000 px",
     px_6000: "6000 px",
     ai_translated_note: "Machine-translated by AI",
+    tool_models_aria: "Image upscaling models",
+    tool_drop_aria: "Select an image, or drag one here",
+    tool_preview_alt: "Selected image preview",
+    tile_aria: "Tile size",
+    tol_view_alt: "Image from history",
+    diag_badge: "issues",
+    diag_view: "View",
   },
 
   ja: {
@@ -876,6 +897,13 @@ const I18N = {
     px_4000: "4000 px",
     px_6000: "6000 px",
     ai_translated_note: "AI による自動翻訳です",
+    tool_models_aria: "画質向上モデル",
+    tool_drop_aria: "画像を選択、またはここにドラッグ",
+    tool_preview_alt: "選択した画像のプレビュー",
+    tile_aria: "タイルサイズ",
+    tol_view_alt: "履歴内の画像",
+    diag_badge: "件の異常",
+    diag_view: "表示",
   },
 
   es: {
@@ -1095,6 +1123,13 @@ const I18N = {
     px_4000: "4000 px",
     px_6000: "6000 px",
     ai_translated_note: "Traducido automáticamente con IA",
+    tool_models_aria: "Modelos de mejora de imagen",
+    tool_drop_aria: "Selecciona una imagen o arrastra una aquí",
+    tool_preview_alt: "Vista previa de la imagen seleccionada",
+    tile_aria: "Tamaño de mosaico",
+    tol_view_alt: "Imagen del historial",
+    diag_badge: "incidencias",
+    diag_view: "Ver",
   },
 
   hi: {
@@ -1314,6 +1349,13 @@ const I18N = {
     px_4000: "4000 px",
     px_6000: "6000 px",
     ai_translated_note: "इस अनुवाद में AI का उपयोग किया गया है",
+    tool_models_aria: "छवि गुणवत्ता सुधार मॉडल",
+    tool_drop_aria: "एक छवि चुनें, या यहाँ खींचें",
+    tool_preview_alt: "चुनी गई छवि का पूर्वावलोकन",
+    tile_aria: "टाइल आकार",
+    tol_view_alt: "इतिहास की छवि",
+    diag_badge: "समस्याएँ",
+    diag_view: "देखें",
   }
 };
 
