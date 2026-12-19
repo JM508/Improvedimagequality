@@ -203,6 +203,19 @@ const SETTINGS_CSS = `
   margin: 4px 4px 12px; font-size: 12.5px; line-height: 1.55;
   color: var(--secondary, #8e8e93);
 }
+.st-diag-opt { margin-bottom: 12px; }
+.st-diag-opt[hidden] { display: none; }
+.st-diag-fold {
+  display: flex; align-items: center; justify-content: space-between;
+  width: 100%; min-height: 44px; padding: 0 12px; margin: 0 0 8px;
+  font: inherit; font-size: 13.5px; font-weight: 600; text-align: left;
+  color: var(--text, #1a1c1f); background: var(--entry, #fff);
+  border: 0; border-radius: 10px; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.st-diag-fold .st-chev { color: var(--secondary, #8e8e93); transition: transform 0.16s ease; }
+.st-diag-fold[aria-expanded="true"] .st-chev { transform: rotate(90deg); }
+.st-diag-fold[hidden] { display: none; }
 .st-diag-env {
   margin: 0 0 12px; padding: 12px; border-radius: 10px;
   background: var(--entry, #fff);
@@ -226,8 +239,20 @@ const SETTINGS_CSS = `
 }
 .st-diag-btn:disabled { opacity: 0.45; }
 .st-diag-list { overflow: hidden; background: var(--entry, #fff); border-radius: 10px; }
-.st-diag-item { padding: 10px 12px; }
+.st-diag-item { padding: 0; }
 .st-diag-item + .st-diag-item { border-top: 1px solid var(--border, #e5e5e7); }
+.st-diag-hd {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; padding: 10px 12px; margin: 0;
+  font: inherit; color: inherit; text-align: left; background: none; border: 0;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.st-diag-hd .st-diag-meta { flex: 1 1 auto; min-width: 0; flex-wrap: wrap; }
+.st-diag-arrow {
+  flex: 0 0 auto; color: var(--secondary, #8e8e93);
+  transition: transform 0.16s ease;
+}
+.st-diag-item.is-open .st-diag-arrow { transform: rotate(90deg); }
 .st-diag-meta {
   display: flex; gap: 8px; align-items: baseline;
   font: 11.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -240,8 +265,11 @@ html[data-theme="dark"] .st-diag-lv.is-warn { color: #e0a040; }
 html[data-theme="dark"] .st-diag-lv.is-error,
 html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
 .st-diag-msg {
-  margin-top: 4px; font-size: 13px; line-height: 1.45;
+  margin: 0; padding: 0 12px 10px; font-size: 13px; line-height: 1.45;
   white-space: pre-wrap; word-break: break-word;
+}
+.st-diag-item:not(.is-open) .st-diag-msg {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .st-diag-empty {
   margin: 0; padding: 24px 16px; text-align: center;
@@ -802,8 +830,25 @@ const SETTINGS_HTML = (aboutList) => `
       <button type="button" class="st-hist-pick" id="st-diag-clear">清空</button>
     </header>
     <div class="st-body">
-      <p class="st-diag-desc">日志只保存在本机，上限 256 KB 自动滚动覆盖，不主动上传；写盘前已自动脱敏令牌与密钥。</p>
-      <pre class="st-diag-env" id="st-diag-env"></pre>
+      <p class="st-diag-desc">日志只保存在本机，上限 256 KB 自动滚动覆盖；写盘前已自动脱敏令牌与密钥。开启「有异常自动上报」后，错误与崩溃会以脱敏摘要发送给开发者。</p>
+      <div class="st-card st-diag-opt" id="st-diag-opt">
+        <div class="st-row">
+          <span class="st-row-t is-col">
+            <span>有异常自动上报</span>
+            <span class="st-row-s">出现错误或崩溃时自动发送脱敏摘要，帮助定位问题</span>
+          </span>
+          <button type="button" class="st-sw" id="st-sw-autoreport" role="switch"
+                  aria-checked="true" aria-label="有异常自动上报"><span class="st-sw-k"></span></button>
+        </div>
+      </div>
+      <button type="button" class="st-diag-fold" id="st-diag-env-toggle" aria-expanded="false"
+              aria-controls="st-diag-env">
+        <span>环境信息</span>
+        <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
+             stroke="currentColor" stroke-width="2" stroke-linecap="round"
+             stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
+      </button>
+      <pre class="st-diag-env" id="st-diag-env" hidden></pre>
       <div class="st-diag-acts">
         <button type="button" class="st-diag-btn" id="st-diag-copy">复制全部</button>
         <button type="button" class="st-diag-btn" id="st-diag-share">分享文件</button>
@@ -1609,12 +1654,18 @@ const SETTINGS_JS = `
     var env = document.getElementById("st-diag-env");
     var list = document.getElementById("st-diag-list");
     var empty = document.getElementById("st-diag-empty");
+    var opt = document.getElementById("st-diag-opt");
+    var envToggle = document.getElementById("st-diag-env-toggle");
     if (!canDiag()) {
-      if (env) env.textContent = "当前环境没有本地日志（桌面版或网页版）。";
+      if (opt) opt.hidden = true;
+      if (envToggle) envToggle.hidden = true;
+      if (env) { env.hidden = false; env.textContent = "当前环境没有本地日志（桌面版或网页版）。"; }
       if (list) { list.hidden = true; list.innerHTML = ""; }
       if (empty) empty.hidden = false;
       return;
     }
+    if (opt) opt.hidden = false;
+    if (envToggle) envToggle.hidden = false;
     var report = "";
     try { report = window.WowNative.diagReport(perfExtra()) || ""; } catch (e) {}
     if (env) env.textContent = report;
@@ -1626,6 +1677,10 @@ const SETTINGS_JS = `
         var it = items[i] || {};
         var row = document.createElement("div");
         row.className = "st-diag-item";
+        var hd = document.createElement("button");
+        hd.type = "button";
+        hd.className = "st-diag-hd";
+        hd.setAttribute("aria-expanded", "false");
         var meta = document.createElement("div");
         meta.className = "st-diag-meta";
         var lv = document.createElement("span");
@@ -1638,10 +1693,32 @@ const SETTINGS_JS = `
         meta.appendChild(lv);
         meta.appendChild(tm);
         meta.appendChild(tg);
+        var arrow = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        arrow.setAttribute("class", "st-chev st-diag-arrow");
+        arrow.setAttribute("viewBox", "0 0 24 24");
+        arrow.setAttribute("width", "16");
+        arrow.setAttribute("height", "16");
+        arrow.setAttribute("fill", "none");
+        arrow.setAttribute("stroke", "currentColor");
+        arrow.setAttribute("stroke-width", "2");
+        arrow.setAttribute("stroke-linecap", "round");
+        arrow.setAttribute("stroke-linejoin", "round");
+        arrow.setAttribute("aria-hidden", "true");
+        arrow.setAttribute("focusable", "false");
+        var ap = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        ap.setAttribute("d", "M9 5l7 7-7 7");
+        arrow.appendChild(ap);
+        hd.appendChild(meta);
+        hd.appendChild(arrow);
+        hd.addEventListener("click", function () {
+          var r = this.parentNode;
+          var open = r.classList.toggle("is-open");
+          this.setAttribute("aria-expanded", open ? "true" : "false");
+        });
         var msg = document.createElement("div");
         msg.className = "st-diag-msg";
         msg.textContent = it.msg || "";
-        row.appendChild(meta);
+        row.appendChild(hd);
         row.appendChild(msg);
         list.appendChild(row);
       }
@@ -1649,6 +1726,39 @@ const SETTINGS_JS = `
     }
     if (empty) empty.hidden = items.length > 0;
     refreshDiagCount();
+  }
+  /* 环境信息折叠：默认收起，点标题展开 */
+  var envToggle = document.getElementById("st-diag-env-toggle");
+  if (envToggle) envToggle.addEventListener("click", function () {
+    var env = document.getElementById("st-diag-env");
+    var open = envToggle.getAttribute("aria-expanded") === "true";
+    envToggle.setAttribute("aria-expanded", open ? "false" : "true");
+    if (env) env.hidden = open;
+  });
+
+  /* 有异常自动上报：默认开。状态存原生 SharedPreferences，
+     没有原生通道（桌面版）时退到 localStorage。 */
+  var REPORT_KEY = "wow.upscale.autoReportDiag";
+  var swReport = document.getElementById("st-sw-autoreport");
+  function reportOn() {
+    if (window.WowNative && typeof window.WowNative.getAutoReportDiag === "function") {
+      try { return !!window.WowNative.getAutoReportDiag(); } catch (e) {}
+    }
+    try {
+      var v = window.localStorage.getItem(REPORT_KEY);
+      return v === null ? true : v === "1";
+    } catch (e) { return true; }
+  }
+  function setReport(on) {
+    try { window.localStorage.setItem(REPORT_KEY, on ? "1" : "0"); } catch (e) {}
+    if (window.WowNative && typeof window.WowNative.setAutoReportDiag === "function") {
+      try { window.WowNative.setAutoReportDiag(on); } catch (e) {}
+    }
+    setSw(swReport, on);
+  }
+  if (swReport) {
+    setSw(swReport, reportOn());
+    swReport.addEventListener("click", function () { setReport(!reportOn()); });
   }
   var diagCopy = document.getElementById("st-diag-copy");
   if (diagCopy) diagCopy.addEventListener("click", function () {
