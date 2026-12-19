@@ -1974,7 +1974,7 @@ const SETTINGS_JS = `
     var ms = document.getElementById("st-mem-sel");
     if (ms) ms.value = String(perf.memLimit);
     var val = document.getElementById("st-perf-val");
-    if (val) val.textContent = perf.backend === "wasm" ? "WASM 回退"
+    if (val) val.textContent = perf.backend === "wasm" ? tr("backend_wasm")
       : ("Vulkan · tile " + perf.tile);
   }
   var swGpu = document.getElementById("st-sw-gpu");
@@ -2222,7 +2222,7 @@ const SETTINGS_JS = `
       var sizeEl = document.getElementById("st-dlg-size");
       if (sizeEl) {
         var sz = Number(up.rel.size) || 0;
-        sizeEl.textContent = sz > 0 ? "安装包 " + sizeText(sz) : "";
+        sizeEl.textContent = sz > 0 ? tr("update_size", { size: sizeText(sz) }) : "";
       }
     }
     /* 线路测速结果：只跟当前版本对得上时才显示，旧一轮的结果不串进来 */
@@ -2577,7 +2577,10 @@ const SETTINGS_JS = `
     if (it.ts) {
       var d = new Date(it.ts);
       var p2 = function (n) { return (n < 10 ? "0" : "") + n; };
-      tail.push((d.getMonth() + 1) + "月" + d.getDate() + "日 " + p2(d.getHours()) + ":" + p2(d.getMinutes()));
+      tail.push(tr("hist_date", {
+        m: d.getMonth() + 1, d: d.getDate(),
+        h: p2(d.getHours()), min: p2(d.getMinutes())
+      }));
     }
     if (tail.length) out.push(tail.join("  "));
     return out;
