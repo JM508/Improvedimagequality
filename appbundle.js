@@ -25,6 +25,23 @@ const HERE = __dirname;
 const SRC = path.join(HERE, "_appsrc");
 const OUT = path.join(HERE, "_appbundle");
 
+/* 升级 APK 时这些偏好必须原样留下。它们平时在 WebView 的 localStorage 里，
+   升级本身不会清；这里再给原生 SharedPreferences 留一份镜像。万一系统单独
+   回收了 WebView 数据（或清缓存时被顺手带走），启动引导会把缺的键补回来。
+   只包含偏好键，不碰历史图片、诊断日志这些本来就在 filesDir 的数据。 */
+const SETTING_KEYS = [
+  "wow.upscale.theme",
+  "wow.upscale.lang",
+  "wow.upscale.notify",
+  "wow.upscale.keepawake",
+  "wow.upscale.autoReportDiag",
+  "wow.upscale.perf",
+  "wow.upscale.autoUpdate",
+  "wow.upscale.autoCleanApk",
+  "wow.upscale.skipVer"
+];
+const SETTING_KEYS_SRC = JSON.stringify(SETTING_KEYS);
+
 function must(cond, msg) {
   if (!cond) throw new Error(msg);
 }
@@ -1162,12 +1179,55 @@ const SETTINGS_HTML = (aboutList) => `
 </div>
 `;
 
+/* 首屏引导：必须排在多语言运行时之前。先问原生有没有偏好镜像，
+   有就把 localStorage 里缺的键补回去；已有值一律不动，绝不让备份覆盖
+   用户刚改过的设置。桌面版没有 WowNative，整段直接跳过。 */
+const BOOTSTRAP_JS = `
+(function () {
+  "use strict";
+  var KEYS = ${SETTING_KEYS_SRC};
+  var raw = "";
+  try {
+    if (window.WowNative && typeof window.WowNative.getJsSettings === "function") {
+      raw = window.WowNative.getJsSettings() || "";
+    }
+  } catch (e) { raw = ""; }
+  if (!raw) return;
+  var saved = null;
+  try { saved = JSON.parse(raw); } catch (e) { return; }
+  if (!saved || typeof saved !== "object") return;
+  for (var i = 0; i < KEYS.length; i++) {
+    var k = KEYS[i];
+    if (!Object.prototype.hasOwnProperty.call(saved, k)) continue;
+    try {
+      if (localStorage.getItem(k) === null) localStorage.setItem(k, String(saved[k]));
+    } catch (e) {}
+  }
+})();
+`;
+
 const SETTINGS_JS = `
 (function () {
   "use strict";
   var KEY = "wow.upscale.theme";
   var root = document.documentElement;
   var mq = window.matchMedia("(prefers-color-scheme: dark)");
+  var SETTING_KEYS = ${SETTING_KEYS_SRC};
+
+  /* 把当前偏好写一份到原生 SharedPreferences。只在原生通道存在时有动作，
+     桌面版照旧只用 localStorage。写失败也不影响页面继续用设置。 */
+  function backupSettings() {
+    if (!window.WowNative || typeof window.WowNative.setJsSettings !== "function") return;
+    var o = {};
+    for (var i = 0; i < SETTING_KEYS.length; i++) {
+      var k = SETTING_KEYS[i];
+      var v = null;
+      try { v = localStorage.getItem(k); } catch (e) {}
+      if (v !== null) o[k] = v;
+    }
+    try { window.WowNative.setJsSettings(JSON.stringify(o)); } catch (e) {}
+  }
+  window.__wowBackupSettings = backupSettings;
   var state = { follow: false, dark: false };
   function tr(key, vars) {
     var w = window.__wowI18n;
@@ -1184,6 +1244,7 @@ const SETTINGS_JS = `
 
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+    backupSettings();
   }
   /* 系统深浅：安卓版问原生（Configuration.uiMode），网页和桌面走媒体查询。
      WebView 的 prefers-color-scheme 会被 App 主题带偏（系统是浅色也可能报 dark），
@@ -1543,6 +1604,7 @@ const SETTINGS_JS = `
     if (typeof n === "boolean") {
       notifOn = n;
       try { localStorage.setItem(NKEY, notifOn ? "1" : "0"); } catch (e) {}
+      backupSettings();
       renderNotif();
     }
   };
@@ -1569,12 +1631,14 @@ const SETTINGS_JS = `
       if (r === "denied") {
         notifOn = false;
         try { localStorage.setItem(NKEY, "0"); } catch (e) {}
+        backupSettings();
         renderNotif();
         toast(tr("toast_no_notif_perm"));
         return;
       }
       notifOn = want;
       try { localStorage.setItem(NKEY, want ? "1" : "0"); } catch (e) {}
+      backupSettings();
       renderNotif();
       if (want) toast(tr("toast_notif_on"));
     });
@@ -1611,6 +1675,7 @@ const SETTINGS_JS = `
     var was = keepOn;
     keepOn = !!on;
     try { localStorage.setItem(KKEY, keepOn ? "1" : "0"); } catch (e) {}
+    backupSettings();
     renderKeep();
     if (!keepOn && was) toast(tr("toast_keep_denied"));
   };
@@ -1621,6 +1686,7 @@ const SETTINGS_JS = `
       if (r === null) { toast(tr("toast_keep_desktop")); return; }
       keepOn = want;
       try { localStorage.setItem(KKEY, want ? "1" : "0"); } catch (e) {}
+      backupSettings();
       renderKeep();
       if (want) toast(tr("toast_keep_on"));
     });
@@ -1797,6 +1863,7 @@ const SETTINGS_JS = `
   }
   function setReport(on) {
     try { window.localStorage.setItem(REPORT_KEY, on ? "1" : "0"); } catch (e) {}
+    backupSettings();
     if (window.WowNative && typeof window.WowNative.setAutoReportDiag === "function") {
       try { window.WowNative.setAutoReportDiag(on); } catch (e) {}
     }
@@ -1893,6 +1960,7 @@ const SETTINGS_JS = `
     if (!perf.gpu) perf.backend = "wasm";
     window.__wowPerf = perf;
     try { localStorage.setItem(PERF_KEY, JSON.stringify(perf)); } catch (e) {}
+    backupSettings();
     renderPerf();
   }
   function renderPerf() {
@@ -1967,6 +2035,7 @@ const SETTINGS_JS = `
   }
   function setAuto(on) {
     try { window.localStorage.setItem(AUTO_KEY, on ? "1" : "0"); } catch (e) {}
+    backupSettings();
     if (window.WowNative && typeof window.WowNative.setAutoUpdate === "function") {
       try { window.WowNative.setAutoUpdate(on); } catch (e) {}
     }
@@ -2014,6 +2083,7 @@ const SETTINGS_JS = `
   }
   function setClean(on) {
     try { window.localStorage.setItem(CLEAN_KEY, on ? "1" : "0"); } catch (e) {}
+    backupSettings();
     if (window.WowNative && typeof window.WowNative.setAutoCleanApk === "function") {
       try { window.WowNative.setAutoCleanApk(on); } catch (e) {}
     }
@@ -2078,6 +2148,7 @@ const SETTINGS_JS = `
   }
   function skipVersion(v) {
     try { window.localStorage.setItem(SKIP_KEY, v || ""); } catch (e) {}
+    backupSettings();
   }
 
   /* 更新日志按 GitHub Release 正文的 Markdown 渲染。
@@ -2303,6 +2374,9 @@ const SETTINGS_JS = `
     skipVersion("");  /* 主动下载新版就清掉旧的跳过记录 */
     if (upVal) upVal.textContent = "0%";
     renderDlg();
+    /* 装新版前再镜像一次偏好：更新本身不动 localStorage，这一步是兜底，
+       防的是安装过程中 WebView 数据被系统单独清掉。 */
+    backupSettings();
     try {
       /* 第 4 个参数是目标版本号：原生侧会核对包里的 versionCode，不对就不装。
          第 5 个是 GitHub Release 下载兜底，前两条线路都下不动时用。 */
@@ -2695,6 +2769,13 @@ const SETTINGS_JS = `
 
   apply();
   refreshCache();
+  /* 首屏读完所有设置后立刻镜像一次；系统杀后台前也再写一次。
+     只写偏好键，操作再快也不会把 19MB 页面塞进 SharedPreferences。 */
+  backupSettings();
+  window.addEventListener("pagehide", backupSettings);
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "hidden") backupSettings();
+  });
 
   /* 打开应用自动查一次（静默）；查到新版才弹「稍后安装 / 立刻安装」。
      设置里关掉「启动时自动检查更新」后这里直接跳过，手动点仍然能查。 */
@@ -2738,6 +2819,7 @@ function page() {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>画质提升</title>
+<script>${BOOTSTRAP_JS}</script>
 <script>${i18nScript}</script>
 <style>
 /* 站点主题变量（只保留工具页用到的几个） */
