@@ -238,6 +238,8 @@ const I18N = {
     hist_count: "{n} 张",
     hist_view_aria: "查看这张图",
     hist_pick_aria: "选择这张图",
+    hist_date: "{m}月{d}日 {h}:{min}",
+    update_size: "安装包 {size}",
   },
 
   "zh-TW": {
@@ -476,6 +478,8 @@ const I18N = {
     hist_count: "{n} 張",
     hist_view_aria: "查看這張圖",
     hist_pick_aria: "選擇這張圖",
+    hist_date: "{m}月{d}日 {h}:{min}",
+    update_size: "安裝包 {size}",
   },
 
   en: {
@@ -714,6 +718,8 @@ const I18N = {
     hist_count: "{n} images",
     hist_view_aria: "View this image",
     hist_pick_aria: "Select this image",
+    hist_date: "{m}/{d} {h}:{min}",
+    update_size: "Installer {size}",
   },
 
   ja: {
@@ -952,6 +958,8 @@ const I18N = {
     hist_count: "{n} 枚",
     hist_view_aria: "この画像を表示",
     hist_pick_aria: "この画像を選択",
+    hist_date: "{m}月{d}日 {h}:{min}",
+    update_size: "インストーラー {size}",
   },
 
   es: {
@@ -1190,6 +1198,8 @@ const I18N = {
     hist_count: "{n} imágenes",
     hist_view_aria: "Ver esta imagen",
     hist_pick_aria: "Seleccionar esta imagen",
+    hist_date: "{d}/{m} {h}:{min}",
+    update_size: "Instalador {size}",
   },
 
   hi: {
@@ -1428,6 +1438,8 @@ const I18N = {
     hist_count: "{n} छवियाँ",
     hist_view_aria: "यह छवि देखें",
     hist_pick_aria: "यह छवि चुनें",
+    hist_date: "{d}/{m} {h}:{min}",
+    update_size: "इंस्टॉलर {size}",
   }
 };
 
