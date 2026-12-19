@@ -218,6 +218,7 @@ const I18N = {
     px_3000: "3000 像素",
     px_4000: "4000 像素",
     px_6000: "6000 像素",
+    ai_translated_note: "使用了 AI 翻译",
   },
 
   "zh-TW": {
@@ -436,6 +437,7 @@ const I18N = {
     px_3000: "3000 像素",
     px_4000: "4000 像素",
     px_6000: "6000 像素",
+    ai_translated_note: "本翻譯由 AI 完成",
   },
 
   en: {
@@ -654,6 +656,7 @@ const I18N = {
     px_3000: "3000 px",
     px_4000: "4000 px",
     px_6000: "6000 px",
+    ai_translated_note: "Machine-translated by AI",
   },
 
   ja: {
@@ -872,6 +875,7 @@ const I18N = {
     px_3000: "3000 px",
     px_4000: "4000 px",
     px_6000: "6000 px",
+    ai_translated_note: "AI による自動翻訳です",
   },
 
   es: {
@@ -1090,6 +1094,7 @@ const I18N = {
     px_3000: "3000 px",
     px_4000: "4000 px",
     px_6000: "6000 px",
+    ai_translated_note: "Traducido automáticamente con IA",
   },
 
   hi: {
@@ -1308,6 +1313,7 @@ const I18N = {
     px_3000: "3000 px",
     px_4000: "4000 px",
     px_6000: "6000 px",
+    ai_translated_note: "इस अनुवाद में AI का उपयोग किया गया है",
   }
 };
 
