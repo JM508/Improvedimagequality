@@ -63,7 +63,14 @@ async function gh(method, path, body) {
 }
 
 function sigOf(row) {
-  return createHash("md5").update(`${row.level}|${row.tag}|${row.msg}`).digest("hex").slice(0, 16);
+  let msg = String(row.msg || "");
+  /* OOM 的报错里带本次分配字节数、剩余内存、堆上限，每次都不一样；
+     不归一化的话同一类 OOM 每次都会算成新指纹、各开一条议题
+     （议题 #7~#23 的 OutOfMemoryError 刷屏就是这么来的）。 */
+  if (/OutOfMemoryError|Failed to allocate/i.test(msg)) {
+    msg = msg.split("\n")[0].replace(/\d+/g, "#");
+  }
+  return createHash("md5").update(`${row.level}|${row.tag}|${msg}`).digest("hex").slice(0, 16);
 }
 
 function markerOf(sig) {

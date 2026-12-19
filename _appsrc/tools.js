@@ -657,7 +657,14 @@
               }
               return;
             }
-            fetch(r.data).then(function (res) { return res.blob(); })
+            /* 新版原生把结果 PNG 放在站内 URL 上流式取（原生侧不读进堆、不转
+               Base64，避免大图 OOM）；老包仍回 data URL，两种都接。 */
+            var src = r.url || r.data;
+            if (!src) { reject(new Error("native result missing")); return; }
+            fetch(src).then(function (res) {
+              if (!res.ok) throw new Error("native result " + res.status);
+              return res.blob();
+            })
               .then(function (b) { return createImageBitmap(b); })
               .then(resolve, reject);
           };

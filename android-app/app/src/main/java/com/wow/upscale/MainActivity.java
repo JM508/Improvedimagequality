@@ -291,7 +291,13 @@ public class MainActivity extends Activity {
     web.setWebViewClient(new WebViewClientCompat() {
       @Override
       public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
-        return loader.shouldInterceptRequest(req.getUrl());
+        Uri u = (req == null) ? null : req.getUrl();
+        /* 原生推理结果走站内 URL 流式读文件，不再经 Base64 字符串回传 */
+        if (u != null && HOST_AUTHORITY.equalsIgnoreCase(u.getHost())
+            && "/__wow_ncnn/result.png".equals(u.getPath())) {
+          return serveNcnnResult();
+        }
+        return loader.shouldInterceptRequest(u);
       }
 
       /* 页面只该停在自带的 assets 域。JS 桥是全量注入的，一旦导航到外站，
@@ -322,9 +328,11 @@ public class MainActivity extends Activity {
 
       @Override
       public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+        /* RenderProcessGoneDetail 只有 didCrash() 与 rendererPriorityAtExit()，
+           没有 exitStatus；以前把优先级当 exitStatus 写进日志，会误导排查 */
         Diag.error("WebView", "渲染进程退出 didCrash="
             + (detail == null ? "?" : detail.didCrash())
-            + " exitStatus=" + (detail == null ? "?" : detail.rendererPriorityAtExit()), null);
+            + " priority=" + (detail == null ? "?" : detail.rendererPriorityAtExit()), null);
         /* 返回 false 会让整个应用跟着退出。这里重建 Activity 换一份全新 WebView，
            设置项存在 SharedPreferences 里不会丢，页面回到首页。节流标记用 static
            时间戳，recreate 造的新实例也能读到；5 秒内不再重建，挡住崩溃循环。 */
@@ -563,6 +571,28 @@ public class MainActivity extends Activity {
     return new WebResourceResponse(mime, encoding, code, reason, headers, in);
   }
 
+  /* 原生推理结果：把 cache/ncnn/result.png 以文件流交给页面 fetch。
+     以前是把整张 PNG 读进 byte[]、Base64 编码、再拼进 JSON 字符串经 JNI 回传，
+     大图（2× 输出 PNG 一两百 MB）同时存在几份副本，直接把 Java 堆顶爆
+     （GitHub 议题 #7~#23 的 OutOfMemoryError 都在这里）。改成流式后原生侧
+     峰值内存与图片大小无关。只有推理成功收尾才登记 ncnnReadyFile，其余 404。 */
+  private WebResourceResponse serveNcnnResult() {
+    File f = (bridge == null) ? null : bridge.ncnnReadyFile;
+    if (f == null || !f.isFile()) return plain(404, "Not Found");
+    long len = f.length();
+    if (len <= 0) return plain(404, "Not Found");
+    try {
+      FileInputStream in = new FileInputStream(f);
+      Map<String, String> headers = new HashMap<>();
+      headers.put("Cache-Control", "no-store");
+      headers.put("Content-Length", String.valueOf(len));
+      headers.put("Content-Type", "image/png");
+      return new WebResourceResponse("image/png", null, 200, "OK", headers, in);
+    } catch (IOException e) {
+      return plain(404, "Not Found");
+    }
+  }
+
   private WebResourceResponse plain(int code, String reason) {
     ByteArrayInputStream empty = new ByteArrayInputStream(new byte[0]);
     return new WebResourceResponse("text/plain", "utf-8", code, reason,
@@ -684,6 +714,17 @@ public class MainActivity extends Activity {
        会一直停在 true，所以需要一个「真的还在算」的独立标志来区分 */
     private volatile boolean ncnnRunning = false;
     private volatile String ncnnResultJson = null;
+    /* 推理成功的结果文件（cache/ncnn/result.png）。由 shouldInterceptRequest
+       流式读给页面，不经过 Base64 字符串桥；换轮/取消时作废并删掉。 */
+    private volatile File ncnnReadyFile = null;
+
+    private void dropNcnnReadyFile() {
+      File rf = ncnnReadyFile;
+      ncnnReadyFile = null;
+      if (rf != null) {
+        try { rf.delete(); } catch (Throwable ignore) {}
+      }
+    }
 
     /* 异步启动：立刻返回，进度走 window.__wowNcnnProgress，完成走 __wowNcnnDone。
        完成后页面调 ncnnResult() 取一次结果（取走即复位）。 */
@@ -703,6 +744,7 @@ public class MainActivity extends Activity {
         if (!ncnnRunning) {
           Diag.warn("Infer", "上一轮结果未被取走，丢弃后继续", null);
           ncnnResultJson = null;
+          dropNcnnReadyFile();
           ncnnBusy = false;
         } else {
           Diag.warn("Infer", "上一次还没结束，拒绝新的请求", null);
@@ -741,6 +783,7 @@ public class MainActivity extends Activity {
       /* 结果可能已经封装好、页面还没来取。这里一并改写成取消结果，
          否则用户点了取消，页面反而拿到上一轮算好的图。 */
       if (ncnnResultJson != null) {
+        dropNcnnReadyFile();
         try {
           JSONObject o = new JSONObject();
           o.put("ok", false);
@@ -826,7 +869,10 @@ public class MainActivity extends Activity {
            realsr 每遍固定 -s 2，scale=4 就连跑两遍（中转盘临时文件）。 */
         String nativeDir = getApplicationInfo().nativeLibraryDir;
         File exe = new File(nativeDir, realsr ? "librealsr_ncnn.so" : "librealcugan_ncnn.so");
-        outFile = new File(dir, "out.png");
+        /* 结果固定落 result.png，成功后由 /__wow_ncnn/result.png 流式读给页面。
+           开跑先作废上一轮结果，别让页面取到旧图。 */
+        outFile = new File(dir, "result.png");
+        dropNcnnReadyFile();
         if (outFile.exists()) outFile.delete();
 
         /* 4. 进度：realsr 逐块打百分比，realcugan 打 TILE n。
@@ -929,15 +975,11 @@ public class MainActivity extends Activity {
           o.put("ok", false);
           o.put("error", "cancelled");
         } else if (exit == 0 && outFile.exists() && outFile.length() > 0) {
-          ByteArrayOutputStream bos = new ByteArrayOutputStream();
-          FileInputStream fi = new FileInputStream(outFile);
-          byte[] buf = new byte[16 * 1024];
-          int n3;
-          while ((n3 = fi.read(buf)) > 0) bos.write(buf, 0, n3);
-          fi.close();
+          /* 只回一个站内 URL（几十字节），PNG 本体由 shouldInterceptRequest
+             流式读文件。不把整张图读进 byte[]/Base64/JSON 字符串，避免 OOM。 */
+          ncnnReadyFile = outFile;
           o.put("ok", true);
-          o.put("data", "data:image/png;base64,"
-              + Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP));
+          o.put("url", HOST + "/__wow_ncnn/result.png?t=" + System.currentTimeMillis());
         } else {
           StringBuilder eb = new StringBuilder("ncnn exit=" + exit);
           for (String el : errLines) eb.append(" | ").append(el);
@@ -955,6 +997,7 @@ public class MainActivity extends Activity {
         }
         ncnnPush("window.__wowNcnnDone&&window.__wowNcnnDone()");
       } catch (Throwable e) {
+        ncnnReadyFile = null;
         /* 取消触发的 IO 中断不算故障，记一行 INFO 就够，不打堆栈 */
         if (ncnnCancelled) {
           Diag.info("Infer", "已取消 " + model + " " + scale + "x");
@@ -979,7 +1022,8 @@ public class MainActivity extends Activity {
            就放开 running（新任务会撞上同一批 mid*.png）。都放到最后。 */
         if (ncnnProc == ownProc) ncnnProc = null;
         if (inFile != null) inFile.delete();
-        if (outFile != null) outFile.delete();
+        /* 成功的结果文件要留给页面 fetch，只删失败/取消留下的半成品 */
+        if (outFile != null && ncnnReadyFile != outFile) outFile.delete();
         File d2 = (inFile != null) ? inFile.getParentFile() : null;
         File[] leftovers = (d2 != null) ? d2.listFiles() : null;
         if (leftovers != null) {
@@ -1943,6 +1987,25 @@ public class MainActivity extends Activity {
       checkUpdate(false);
     }
 
+    /* 网络环境类异常：断网、DNS 解析失败、连接被拒/重置、超时、TLS 握手失败。
+       沿 cause 链找，HTTP 状态码等业务错误不算在内。 */
+    private static boolean isNetError(Throwable t) {
+      for (int i = 0; t != null && i < 8; i++) {
+        if (t instanceof java.net.UnknownHostException
+            || t instanceof java.net.ConnectException
+            || t instanceof java.net.SocketTimeoutException
+            || t instanceof java.net.SocketException
+            || t instanceof java.net.NoRouteToHostException
+            || t instanceof javax.net.ssl.SSLException) {
+          return true;
+        }
+        Throwable c = t.getCause();
+        if (c == t) break;
+        t = c;
+      }
+      return false;
+    }
+
     /* 页面把来源（启动自动 / 手动点击）传进来，回传时原样带回。
        前端据此决定是否提示「已是最新」——来源跟着请求走，不会因页面里的
        可变标志被别的事件提前清掉而误判。无参版本留给旧页面调用。 */
@@ -1989,7 +2052,13 @@ public class MainActivity extends Activity {
               probeSources(m.optString("url", ""), m.optString("ghUrl", ""), remote);
             }
           } catch (Exception e) {
-            Diag.error("Update", "检查更新失败: " + e.getMessage(), e);
+            /* 断网 / DNS 失败 / 连接被重置是环境问题，不是应用 bug：记 WARN
+               留在本机日志，但不自动上报开议题（否则离线时会刷出一串假异常）。 */
+            if (isNetError(e)) {
+              Diag.warn("Update", "检查更新失败（网络）: " + e.getMessage(), null);
+            } else {
+              Diag.error("Update", "检查更新失败: " + e.getMessage(), e);
+            }
             JSONObject ed = errOf("check", e);
             try { ed.put("auto", auto); } catch (Exception ignore) {}
             emit("error", ed);
