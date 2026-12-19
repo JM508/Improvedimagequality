@@ -741,7 +741,7 @@ const SETTINGS_HTML = (aboutList) => `
         <button type="button" class="st-row" id="st-dir">
           <span class="st-row-t is-col">
             <span>保存目录</span>
-            <span class="st-row-s" id="st-dir-s">下载/Wow画质提升</span>
+            <span class="st-row-s" id="st-dir-s">Download/Wow画质提升</span>
           </span>
           <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
                stroke="currentColor" stroke-width="2" stroke-linecap="round"
@@ -1629,7 +1629,7 @@ const SETTINGS_JS = `
 
   /* 保存目录
      点一下走系统目录选择器；改过之后卡片里多出「恢复默认保存目录」。
-     小字显示的就是文件管理里那一层，默认在「下载/Wow画质提升」。 */
+     小字显示的就是文件管理里那一层，默认在「Download/Wow画质提升」。 */
   var dirRow = document.getElementById("st-dir");
   var dirS = document.getElementById("st-dir-s");
   var dirReset = document.getElementById("st-dir-reset");
@@ -1641,7 +1641,7 @@ const SETTINGS_JS = `
     var d = null;
     try { d = raw ? JSON.parse(raw) : null; } catch (e) { d = null; }
     var custom = !!(d && d.custom);
-    /* 默认目录名是固定的中文（下载/Wow画质提升），非中文界面走字典翻译；
+    /* 默认目录名是文件系统里的真实路径（Download/Wow画质提升），六语同值不翻译；
        自定义目录是用户自己选的名字，保留原生 label。 */
     if (dirS) dirS.textContent = custom ? (d.label || "") : tr("save_dir_default");
     if (dirReset) dirReset.hidden = !custom;

@@ -143,7 +143,7 @@ public class MainActivity extends Activity {
   /* 默认落在「下载」下这个专属文件夹：设置里显示的就是这一层，
      跟文件管理里看到的目录对得上，图片也不会摊在下载根目录。 */
   private static final String SAVE_SUB = "Wow画质提升";
-  private static final String SAVE_LABEL = "下载/" + SAVE_SUB;
+  private static final String SAVE_LABEL = "Download/" + SAVE_SUB;
 
   /* 动态色彩取不到时的兜底颜色，跟页面 CSS 里的 --accent 一致 */
   private static final String DEFAULT_ACCENT = "#0a84ff";
@@ -1271,7 +1271,7 @@ public class MainActivity extends Activity {
     }
 
     /* 保存目录
-       默认写「下载/Wow画质提升」；可以用 SAF 指定一个目录，权限持久化，
+       默认写「Download/Wow画质提升」；可以用 SAF 指定一个目录，权限持久化，
        重启后仍然有效。设置页的小字显示的就是文件管理里那一层目录。 */
 
     @JavascriptInterface
