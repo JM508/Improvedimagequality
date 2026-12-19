@@ -24,14 +24,6 @@ Requires Android 8.0 (API 26) or later, arm64-v8a.
 - Feedback and diagnostic logs. Feedback carries the device model, ColorOS version, WebView version, and the latest exceptions, then opens a new GitHub Issue. Logs stay on the device, with tokens and secrets replaced before anything is written.
 - UI in Simplified Chinese, Traditional Chinese, English, Japanese, Spanish, and Hindi, following the system language.
 
-## Native inference channel
-
-The five files under `jniLibs/arm64-v8a/` are actually ELF shared libraries (`libncnn`, `libncnn_anime`, `librealcugan_ncnn`, `librealsr_ncnn`, `libomp`). Their `.so` extension is only there to get past the packager's library filtering.
-
-`useLegacyPackaging true` in `build.gradle` unpacks them as files into `nativeLibraryDir`. `ProcessBuilder` then runs them directly with `-g 0` for Vulkan and a default tile of 64.
-
-The page only looks for `window.WowNative.ncnnStartEx`. If it is absent, or GPU acceleration is disabled in settings, it uses onnxruntime-web instead. Both paths produce the same result.
-
 ## Versions and updates
 
 `versionCode` must increase with every release. In-app updates compare this number: if the content changes but the number does not, it will not be recognized as a new version.

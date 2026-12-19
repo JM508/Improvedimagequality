@@ -25,14 +25,6 @@
 - 问题反馈与诊断日志。反馈会带上机型、ColorOS 版本、WebView 版本和最近几条异常，直接跳到 GitHub 新建 Issue；日志只写本机，落盘前先把令牌和密钥替换掉。
 - 界面简中 / 繁中 / 英 / 日 / 西 / 印地，跟随系统语言。
 
-## 原生推理通道
-
-`jniLibs/arm64-v8a/` 下那 5 个文件其实是 ELF 共享库（`libncnn`、`libncnn_anime`、`librealcugan_ncnn`、`librealsr_ncnn`、`libomp`），扩展名写成 `.so` 是为了绕过打包器的库过滤。
-
-`build.gradle` 里的 `useLegacyPackaging true` 让它们以文件形式解到 `nativeLibraryDir`，再由 `ProcessBuilder` 直接执行，参数 `-g 0` 走 Vulkan，tile 默认 64。
-
-页面只认 `window.WowNative.ncnnStartEx`。检测不到，或者设置里把 GPU 加速关了，就走 onnxruntime-web，两条路出来的结果一致。
-
 ## 版本与更新
 
 `versionCode` 每版必须加一。应用内更新比的就是这个数字，内容改了而数字没动，它认不出是新版。
