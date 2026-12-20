@@ -6,7 +6,7 @@
    2. 按指纹（level|tag|msg 的 md5 前 16 位）去重：
       · 没有对应 Issue → 新建（带 app-diag 标签）；
       · 已有且打开 → 超过 12 小时才补一条评论，避免刷屏；
-      · 已有但已关闭 → 重新打开并评论「再次出现」；
+      · 已有但已关闭 → 仅当上报来自更高版本时才重新打开，旧版本重复上报直接跳过（已修问题不被旧包反复顶开）；
    3. 处理完把行标为 synced_at；标记失败下次重跑，去重保证不重复开单。
    环境变量：GITHUB_TOKEN / GITHUB_REPOSITORY / DIAG_API / DIAG_KEY
    ══════════════════════════════════════════════════════════════ */
@@ -80,6 +80,12 @@ function markerOf(sig) {
 function findSig(body) {
   const m = /<!-- diag-sig:([0-9a-f]{16}) -->/.exec(String(body || ""));
   return m ? m[1] : "";
+}
+
+/* 议题正文里的「应用版本」行带 versionCode，用来判断重复上报是否来自更新的版本 */
+function vcOf(body) {
+  const m = /（vc(\d+)）/.exec(String(body || ""));
+  return m ? Number(m[1]) : 0;
 }
 
 function oneLine(s, max) {
@@ -177,7 +183,7 @@ async function main() {
           } else {
             skipped++;
           }
-        } else {
+        } else if (Number(row.vc) > vcOf(it.body)) {
           await gh("PATCH", `/repos/${REPO}/issues/${it.number}`, { state: "open" });
           await gh("POST", `/repos/${REPO}/issues/${it.number}/comments`, {
             body: `问题再次出现：${row.ver}（vc${row.vc}）· ${row.model || "-"} · ${row.created_at || row.ts}`,
@@ -185,6 +191,10 @@ async function main() {
           it.state = "open";
           it.updated_at = new Date().toISOString();
           commented++;
+        } else {
+          /* 已关闭议题对应的同版本（或更旧版本）上报：视为已修问题在旧包上的残留，
+             只标记已同步，不再重开议题，避免旧版本用户反复把已关闭议题顶开 */
+          skipped++;
         }
         doneIds.push(row.id);
         continue;
