@@ -2802,8 +2802,8 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
         resetUp();
         if (upVal) upVal.textContent = tr("update_latest_v", { v: d.currentName || appVer });
         if (!auto) toast(tr("update_latest_toast", { v: d.currentName || appVer }));
-        /* 已经是最新了。之前下的包、或者下到一半的残包，留着纯占地方，
-           这里让原生把 cache/update 清掉；装完新版后的第一次启动就走这条路。 */
+        /* 已经是最新了。让原生清掉严格旧版的安装包残留；同版本重试包
+           （例如系统安装器拒签后准备重装）保留，避免触发 ENOENT。 */
         native("cleanUpdate");
         return;
       }

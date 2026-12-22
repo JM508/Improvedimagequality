@@ -993,7 +993,7 @@ public class MainActivity extends Activity {
           curIn = stepOut;
         }
 
-        /* 5. 结果：PNG → data URL 交回页面（页面调 ncnnResult 取） */
+        /* 5. 结果：PNG 落盘后只回站内 URL（页面调 ncnnResult 取，流式读文件） */
         ncnnProc = null;
         JSONObject o = new JSONObject();
         if (ncnnCancelled) {
@@ -1806,21 +1806,17 @@ public class MainActivity extends Activity {
       return measureCache();
     }
 
-    /* 检查更新确认「已经是最新版」之后，把下载过的安装包删掉：
-       安装器已经用完，留在 cache/update 里只是白占十几 MB（这里在界面上看不到，
-       只有「清除缓存」才清得到）。下载失败留下的残包也一并清掉。
-       返回本次释放的字节数，没有文件就是 0。 */
+    /* 检查更新确认「已经是最新版」之后，清掉严格旧版的安装包残留。
+       不能整目录清空：同版本包可能是用户正在重试安装（例如系统安装器拒签
+       #28 后准备重装），清掉会直接导致 #29 的 ENOENT。判定与 startup 共用
+       pruneOldApks，返回本次释放的字节数。 */
     @JavascriptInterface
     public long cleanUpdate() {
-      File dir = new File(getCacheDir(), "update");
-      if (!dir.isDirectory()) return 0;
-      long before = dirSize(dir);
-      clearDir(dir);
-      return Math.max(0, before - dirSize(dir));
+      return pruneOldApks().optLong("bytes", 0);
     }
 
-    /* 设置里「清除旧版安装包」用的：只删版本号不高于当前已装版本的包。
-       比当前版本新的包可能还等着装，不能碰。 */
+    /* 设置里「清除旧版安装包」用的：只删版本号严格小于当前已装版本的包。
+       同版本或更高版本的包可能还等着装，不能碰（#29）。 */
     @JavascriptInterface
     public String clearOldApks() {
       return pruneOldApks().toString();
