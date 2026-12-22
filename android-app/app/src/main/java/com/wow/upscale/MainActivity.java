@@ -741,6 +741,8 @@ public class MainActivity extends Activity {
     /* 线程是否还在跑。busy 只在页面取走结果时才复位，页面重载或回调丢失时
        会一直停在 true，所以需要一个「真的还在算」的独立标志来区分 */
     private volatile boolean ncnnRunning = false;
+    /* Activity 销毁后置位：旧 Bridge 的后台线程别再往新建的 WebView 推进度 */
+    private volatile boolean destroyed = false;
     private volatile String ncnnResultJson = null;
     /* 推理成功的结果文件（cache/ncnn/result.png）。由 shouldInterceptRequest
        流式读给页面，不经过 Base64 字符串桥；换轮/取消时作废并删掉。 */
@@ -763,8 +765,9 @@ public class MainActivity extends Activity {
 
     /* 带分块大小的入口：tile 由「性能与内存保护」页传入，越小越省内存。 */
     @JavascriptInterface
-    public String ncnnStartEx(final String dataUrl, final String model,
-                              final int scale, final int tile) {
+    public synchronized String ncnnStartEx(final String dataUrl, final String model,
+                                           final int scale, final int tile) {
+      if (destroyed) return "destroyed";
       if (ncnnBusy) {
         /* 上一轮已经算完、但页面没来取结果（页面重载、回调丢失）时，
            busy 会永久停在 true，之后每次点「开始」都只回 busy。这里把残留
@@ -779,7 +782,11 @@ public class MainActivity extends Activity {
           return "busy";
         }
       }
+      /* 40 MB 上限：前端限制输入 20 MB（Base64 约 27 MB），留出余量；
+         挡住超大字符串经 JS 桥直接顶爆 Java 堆。与 ncnnCancel/ncnnResult
+         共用 Bridge 锁，避免两个并发调用同时通过 busy 检查、起两个子进程。 */
       if (dataUrl == null || dataUrl.length() < 32
+          || dataUrl.length() > 40 * 1024 * 1024
           || (!"RealESRGAN".equals(model) && !"RealCUGAN".equals(model))
           || scale < 2 || scale > 4) {
         Diag.warn("Infer", "参数不合法 model=" + model + " scale=" + scale
@@ -807,7 +814,7 @@ public class MainActivity extends Activity {
     public synchronized String ncnnCancel() {
       if (!ncnnBusy) return "idle";
       ncnnCancelled = true;
-      Diag.warn("Infer", "收到取消请求，结束子进程", null);
+      if (!destroyed) Diag.warn("Infer", "收到取消请求，结束子进程", null);
       /* 结果可能已经封装好、页面还没来取。这里一并改写成取消结果，
          否则用户点了取消，页面反而拿到上一轮算好的图。 */
       if (ncnnResultJson != null) {
@@ -841,7 +848,8 @@ public class MainActivity extends Activity {
       runOnUiThread(new Runnable() {
         @Override
         public void run() {
-          if (web != null) web.evaluateJavascript(jsExpr, null);
+          if (destroyed || web == null) return;
+          try { web.evaluateJavascript(jsExpr, null); } catch (Throwable ignore) {}
         }
       });
     }
@@ -849,6 +857,7 @@ public class MainActivity extends Activity {
     private void runNcnn(String dataUrl, String model, int scale) {
       File inFile = null, outFile = null;
       Process ownProc = null;
+      BufferedReader br = null;
       try {
         boolean realsr = "RealESRGAN".equals(model);
 
@@ -856,9 +865,9 @@ public class MainActivity extends Activity {
         File dir = new File(getCacheDir(), "ncnn");
         dir.mkdirs();
         inFile = new File(dir, "in.png");
-        FileOutputStream fo = new FileOutputStream(inFile);
-        streamBase64(dataUrl, fo);
-        fo.close();
+        try (FileOutputStream fo = new FileOutputStream(inFile)) {
+          streamBase64(dataUrl, fo);
+        }
         if (inFile.length() < 64) throw new IOException("输入图片数据不完整");
 
         /* 2. 模型从 assets 解到 filesDir（只解一次）。目录名有讲究：
@@ -879,13 +888,12 @@ public class MainActivity extends Activity {
         if (missing) {
           modelDir.mkdirs();
           for (String n : names) {
-            InputStream is = getAssets().open("models/upscale/" + n);
-            FileOutputStream mo = new FileOutputStream(new File(modelDir, n));
-            byte[] buf = new byte[16 * 1024];
-            int n2;
-            while ((n2 = is.read(buf)) > 0) mo.write(buf, 0, n2);
-            mo.close();
-            is.close();
+            try (InputStream is = getAssets().open("models/upscale/" + n);
+                 FileOutputStream mo = new FileOutputStream(new File(modelDir, n))) {
+              byte[] buf = new byte[16 * 1024];
+              int n2;
+              while ((n2 = is.read(buf)) > 0) mo.write(buf, 0, n2);
+            }
           }
         }
 
@@ -913,7 +921,6 @@ public class MainActivity extends Activity {
           int th = (opt.outHeight + tileN - 1) / tileN;
           total = tw * th * (realsr ? passes : passes * 5);
         }
-        BufferedReader br = null;
         int exit = -1;
         File curIn = inFile;
         int tiles = 0;
@@ -1048,6 +1055,9 @@ public class MainActivity extends Activity {
         }
         ncnnPush("window.__wowNcnnDone&&window.__wowNcnnDone()");
       } finally {
+        if (br != null) {
+          try { br.close(); } catch (Throwable ignore) {}
+        }
         /* 结果被取走后 busy 可能已经放行下一轮。旧线程收尾时不能直接把
            ncnnProc 清成 null（会让新任务取消失效），也不能在清临时文件期间
            就放开 running（新任务会撞上同一批 mid*.png）。都放到最后。 */
@@ -3172,6 +3182,13 @@ public class MainActivity extends Activity {
 
   @Override
   protected void onDestroy() {
+    /* 渲染进程被回收触发 recreate、或用户退出时，ncnn 子进程是独立的 ProcessBuilder
+       进程，不会随 Activity/应用退出自动结束。先杀掉它，避免孤儿进程继续吃内存
+       把重建后的页面再次挤崩（#31），也避免旧线程往新 WebView 推进度。 */
+    if (bridge != null) {
+      bridge.destroyed = true;
+      bridge.ncnnCancel();
+    }
     releaseKeepAwake();
     if (web != null) {
       web.loadUrl("about:blank");
