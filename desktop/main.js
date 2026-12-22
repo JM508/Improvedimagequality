@@ -121,6 +121,14 @@ function createWindow(port) {
     return { action: "deny" };
   });
 
+  /* setWindowOpenHandler 只管 window.open，主框架导航要单独拦：
+     否则页面被导航到外站后会脱离本地 CSP，仍处于同源上下文 */
+  win.webContents.on("will-navigate", (event, url) => {
+    if (url.startsWith(`http://127.0.0.1:${port}/`)) return;
+    event.preventDefault();
+    if (/^https?:/i.test(url)) shell.openExternal(url);
+  });
+
   /* 下载落到系统下载目录，完了告诉一声存在哪 */
   win.webContents.session.on("will-download", (event, item) => {
     item.once("done", (e, state) => {

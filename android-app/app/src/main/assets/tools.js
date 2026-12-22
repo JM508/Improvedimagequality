@@ -405,6 +405,9 @@
     if (state.bitmap) { try { state.bitmap.close(); } catch (e) {} state.bitmap = null; }
   }
   function freeCanvas() {
+    /* 每次清空画布递增代际：异步 toBlob/toDataURL 回调回来时若画布已被换图或
+       新一轮推理接管，旧回调必须作废，否则会把旧结果挂到新下载链接上 */
+    state.drawSeq = (state.drawSeq || 0) + 1;
     if (!canvas) return;
     canvas.width = 0;
     canvas.height = 0;
@@ -869,6 +872,7 @@
   function draw(bitmap, cropW, cropH) {
     if (!canvas) return;
     freeCanvas();
+    var seq = state.drawSeq;
     var w = cropW || bitmap.width, h = cropH || bitmap.height;
     canvas.width = w;
     canvas.height = h;
@@ -884,6 +888,7 @@
       say(window.__wowI18n.t("t_packing"));
       if (canvas.toBlob) {
         canvas.toBlob(function (blob) {
+          if (seq !== state.drawSeq) return;
           if (!blob) { say(window.__wowI18n.t("t_pack_fail")); return; }
           state.outUrl = URL.createObjectURL(blob);
           dlLink.setAttribute("href", state.outUrl);
@@ -907,6 +912,7 @@
       } else {
         /* 极老的浏览器没有 toBlob，退回同步 toDataURL（会卡一下，但至少点得动） */
         try {
+          if (seq !== state.drawSeq) return;
           dlLink.setAttribute("href", canvas.toDataURL("image/png"));
           dlLink.setAttribute("aria-disabled", "false");
           finishDone();
