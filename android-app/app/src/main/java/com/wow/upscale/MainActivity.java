@@ -1240,9 +1240,9 @@ public class MainActivity extends Activity {
         String id = base;
         for (int k = 2; new File(dir, id + "." + ext).exists(); k++) id = base + "-" + k;
         File img = new File(dir, id + "." + ext);
-        FileOutputStream fo = new FileOutputStream(img);
-        streamBase64(dataUrl, fo);
-        fo.close();
+        try (FileOutputStream fo = new FileOutputStream(img)) {
+          streamBase64(dataUrl, fo);
+        }
         long bytes = img.length();
         if (bytes < 64) { img.delete(); return ""; }
         makeThumb(img, new File(dir, id + "-t.webp"));
@@ -1258,7 +1258,7 @@ public class MainActivity extends Activity {
         item.put("ow", m.optInt("ow", 0));
         item.put("oh", m.optInt("oh", 0));
         item.put("name", m.optString("name", "upscaled"));
-        item.put("bytes", bytes.length);
+        item.put("bytes", bytes);
         item.put("mime", mime);
         item.put("ext", ext);
 
