@@ -6,12 +6,31 @@ android {
   namespace 'com.wow.upscale'
   compileSdk 34
 
+  buildFeatures {
+    buildConfig true
+  }
+
+  /* 云上报密钥与镜像分享码只在构建期从本机注入，绝不写入公开仓库。
+     优先读环境变量 DIAG_KEY / SHARE_CODE，其次读 android-app/diag.properties
+     （已在 .gitignore）。未配置 DIAG_KEY 时客户端自动跳过自动上报；
+     未配置 SHARE_CODE 时更新检查仍可走 GitHub raw 后备清单。 */
+  def localDiag = new Properties()
+  def diagFile = rootProject.file("diag.properties")
+  if (diagFile.exists()) {
+    diagFile.withInputStream { localDiag.load(it) }
+  }
+  def diagKey = System.getenv("DIAG_KEY") ?: localDiag.getProperty("diag.key", "")
+  def shareCode = System.getenv("SHARE_CODE") ?: localDiag.getProperty("share.code", "")
+  def esc = { s -> String.valueOf(s).replace('\\', '\\\\').replace('"', '\\"') }
+
   defaultConfig {
     applicationId "com.wow.upscale"
     minSdk 26
     targetSdk 34
-    versionCode 46
-    versionName "2.4"
+    versionCode 47
+    versionName "2.5"
+    buildConfigField "String", "DIAG_KEY", "\"${esc(diagKey)}\""
+    buildConfigField "String", "SHARE_CODE", "\"${esc(shareCode)}\""
   }
 
   buildTypes {

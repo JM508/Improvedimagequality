@@ -80,7 +80,10 @@ public final class Diag {
      开关默认开，存在 wow_settings 里。 */
   private static final String REPORT_URL = "https://wow-blog.app.workbuddy.host/.cloud/database/rest/diag_reports";
   private static final String REPORT_ORIGIN = "https://wow-blog.app.workbuddy.host";
-  private static final String REPORT_KEY = "wbpk_dGlKhLDrZRLF6YuQQJWWWV_kdS84808B2F9Y1Wq6jVQpWQPvEASGH4c";
+  /* 密钥由构建期从本机 diag.properties / 环境变量注入，不入库。
+     为空时自动关闭上报，不报错、不影响应用其他功能。 */
+  private static final String REPORT_KEY = BuildConfig.DIAG_KEY;
+  private static final long PENDING_MAX_AGE_MS = 2 * 3600 * 1000L;
   private static final int REPORT_TIMEOUT_MS = 4000;
   private static final int REPORT_MAX_PER_RUN = 5;
   private static final int REPORT_MAX_PER_PROCESS = 20;
@@ -104,6 +107,7 @@ public final class Diag {
   private static volatile boolean crashHooked;
 
   private static final Pattern SK_KEY = Pattern.compile("\\bsk-[A-Za-z0-9_\\-]{8,}");
+  private static final Pattern WB_KEY = Pattern.compile("\\bwbpk_[A-Za-z0-9_\\-]{16,}");
   private static final Pattern AIZA_KEY = Pattern.compile("\\bAIza[A-Za-z0-9_\\-]{10,}");
   private static final Pattern BEARER = Pattern.compile("(?i)(\\bBearer\\s+)[A-Za-z0-9._\\-+/=:~]{8,}");
   private static final Pattern QUERY_KEY = Pattern.compile("(?i)([?&](?:key|api_key|apikey|token|access_token)=)[^&\\s\"']+");
@@ -250,6 +254,7 @@ public final class Diag {
       if (s.length() >= 6 && out.contains(s)) out = out.replace(s, "***");
     }
     out = SK_KEY.matcher(out).replaceAll("sk-***");
+    out = WB_KEY.matcher(out).replaceAll("wbpk_***");
     out = AIZA_KEY.matcher(out).replaceAll("AIza***");
     out = BEARER.matcher(out).replaceAll("$1***");
     out = QUERY_KEY.matcher(out).replaceAll("$1***");
@@ -518,14 +523,19 @@ public final class Diag {
   }
 
   /* 上次进程里产生、但没来得及报出去的异常，启动时补报最近几条。
-     断网时第一条就会失败，直接停手，不一条条等超时。 */
+     只补报最近 2 小时的日志：更旧的日志属于旧版本，补报时却会带上当前
+     versionCode，导致已修复的问题在升级后被误判为「新版本复现」而顶开
+     （#6、#30 就是这么来的）。断网时第一条就会失败，直接停手，不等超时。 */
   private static void flushPending(Context ctx) {
     if (ctx == null || !autoReport(ctx)) return;
+    if (REPORT_KEY == null || REPORT_KEY.isEmpty()) return;
     String raw = readRaw(ctx);
     if (raw.isEmpty()) return;
     SharedPreferences p = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
     String last = p.getString(K_REPORT_TS, "");
     if (last == null) last = "";
+    long cutoff = System.currentTimeMillis() - PENDING_MAX_AGE_MS;
+    SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US);
     List<String[]> pending = new ArrayList<>();
     for (String line : raw.split("\n")) {
       Matcher m = ENTRY.matcher(line);
@@ -534,6 +544,11 @@ public final class Diag {
       if (!"ERROR".equals(lv) && !"CRASH".equals(lv)) continue;
       String ts = m.group(1);
       if (ts.compareTo(last) <= 0) continue;
+      try {
+        if (fmt.parse(ts).getTime() < cutoff) continue;
+      } catch (Exception ignore) {
+        continue;
+      }
       String msg = m.group(4);
       if (msg == null || msg.trim().isEmpty()) continue;
       pending.add(new String[]{ts, lv, m.group(3).trim(), msg});
@@ -556,6 +571,7 @@ public final class Diag {
 
   /* 发一条脱敏摘要。成功返回 true；任何失败都静默返回 false。 */
   private static boolean postReport(Context ctx, String level, String tag, String msg, String ts) {
+    if (REPORT_KEY == null || REPORT_KEY.isEmpty()) return false;
     HttpURLConnection conn = null;
     try {
       JSONObject o = new JSONObject();

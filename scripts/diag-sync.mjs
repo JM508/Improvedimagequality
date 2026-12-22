@@ -88,6 +88,19 @@ function vcOf(body) {
   return m ? Number(m[1]) : 0;
 }
 
+/* 日志发生时间（Diag 用北京时间写「yyyy-MM-dd HH:mm:ss.SSS」）。
+   补报的旧日志入库时间很新，但发生时间早于议题关闭/创建时间，
+   不能拿它当「新版复现」去顶开或评论议题。 */
+function reportTimeOf(row) {
+  const s = String(row.ts || "").trim();
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}$/.test(s)) {
+    const t = Date.parse(s.replace(" ", "T") + "+08:00");
+    if (Number.isFinite(t)) return t;
+  }
+  const t = Date.parse(row.created_at || "");
+  return Number.isFinite(t) ? t : 0;
+}
+
 function oneLine(s, max) {
   const t = String(s || "").replace(/\s+/g, " ").trim();
   return t.length > max ? t.slice(0, max - 1) + "…" : t;
@@ -172,7 +185,8 @@ async function main() {
       if (it) {
         if (it.state === "open") {
           const age = Date.now() - Date.parse(it.updated_at || 0);
-          if (age > COMMENT_GAP_MS) {
+          const newerThanIssue = reportTimeOf(row) > Date.parse(it.created_at || 0);
+          if (age > COMMENT_GAP_MS && newerThanIssue) {
             const c = await gh("POST", `/repos/${REPO}/issues/${it.number}/comments`, {
               body: `再次出现：${row.ver}（vc${row.vc}）· ${row.model || "-"} · ${row.created_at || row.ts}`,
             });
@@ -183,7 +197,8 @@ async function main() {
           } else {
             skipped++;
           }
-        } else if (Number(row.vc) > vcOf(it.body)) {
+        } else if (Number(row.vc) > vcOf(it.body)
+            && reportTimeOf(row) > Date.parse(it.closed_at || it.created_at || 0)) {
           await gh("PATCH", `/repos/${REPO}/issues/${it.number}`, { state: "open" });
           await gh("POST", `/repos/${REPO}/issues/${it.number}/comments`, {
             body: `问题再次出现：${row.ver}（vc${row.vc}）· ${row.model || "-"} · ${row.created_at || row.ts}`,

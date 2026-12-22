@@ -97,13 +97,11 @@ function createWindow(port) {
     }
   });
 
-  /* 站内链接留窗口里，站外的丢给系统浏览器 */
+  /* 只放行本地回环服务，其余 http(s) 丢给系统浏览器，非 http(s) 一律拒绝 */
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:/i.test(url) && !url.startsWith(`http://127.0.0.1:${port}`)) {
-      shell.openExternal(url);
-      return { action: "deny" };
-    }
-    return { action: "allow" };
+    if (url.startsWith(`http://127.0.0.1:${port}/`)) return { action: "allow" };
+    if (/^https?:/i.test(url)) shell.openExternal(url);
+    return { action: "deny" };
   });
 
   /* 下载落到系统下载目录，完了告诉一声存在哪 */

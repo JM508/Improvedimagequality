@@ -21,7 +21,7 @@ Requires Android 8.0 (API 26) or later, arm64-v8a.
 - History: processed images stay in the app, with full-screen view, saving, and multi-select deletion.
 - Colors follow the system palette. Light, dark, and system-following are all supported.
 - In-app update check. After downloading, the app verifies sha256 and the package's versionCode before installing. Startup auto-check is on by default and can be turned off under Settings — Version.
-- Feedback and diagnostic logs. Feedback carries the device model, ColorOS version, WebView version, and the latest exceptions, then opens a new GitHub Issue. Logs stay on the device, with tokens and secrets replaced before anything is written.
+- Feedback and diagnostic logs. Rolling logs stay on the device, with tokens and secrets replaced before anything is written. With automatic reporting enabled (default on), redacted ERROR/CRASH summaries plus device model, OS, and ColorOS version are uploaded to the cloud and synced into public GitHub Issues (`app-diag` label) by GitHub Actions. Turn it off under Settings — Version.
 - UI in Simplified Chinese, Traditional Chinese, English, Japanese, Spanish, and Hindi, following the system language.
 
 ## Versions and updates
@@ -44,8 +44,14 @@ Decoding, scaling, inference, and encoding all run inside the page. Native code 
 
 Notifications use two channels. A silent one carries the progress bar so it does not sound every second; a separate high-priority one carries the "Upscale complete" message with sound and vibration, showing as a banner that opens the app when tapped. The progress notification is dismissed on completion.
 
-Diagnostic logs live in the app's private directory, 128 KB per file with two rotating files. Before anything is written, Bearer tokens, `sk-`, `AIza`, and keys or tokens in URLs are replaced with `***`. Nothing is uploaded. The feedback entry puts an environment summary and the last 12 exceptions into the Issue body.
+Diagnostic logs live in the app's private directory, 128 KB per file with two rotating files. Before anything is written, Bearer tokens, `sk-`, `AIza`, `wbpk_`, and keys or tokens in URLs are replaced with `***`. Automatic reporting is on by default: redacted ERROR/CRASH summaries (up to 2000 characters) and device/OS/ColorOS info are uploaded and synced into public Issues. Startup replay only covers the last 2 hours.
 
 On first use the WASM runtime and about 7 MB of models are prepared; after that, everything works offline. On the native path the models are bundled in the APK, so nothing extra is downloaded.
 
 The models come from upstream open-source super-resolution projects under their respective licenses. The page code and the native shell are in this repository.
+
+## Diagnostic Reporting Credentials
+
+The cloud access key and mirror share code are never committed. Inject them at build time via `DIAG_KEY` / `SHARE_CODE` environment variables or `android-app/diag.properties` (gitignored); the `diag-issues` workflow reads `DIAG_KEY` from repository Secrets. Without `DIAG_KEY`, automatic reporting is silently disabled; without `SHARE_CODE`, update checks fall back to the GitHub raw manifest.
+
+If a key ever appeared in git history or a shipped APK, **rotate and revoke it on the server first**. The long-term fix is to move client reporting to an anonymous INSERT-only endpoint or a backend proxy so the APK no longer ships a long-lived credential.

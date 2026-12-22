@@ -9,6 +9,7 @@ out/
 # 本机配置与签名（绝不入库）
 local.properties
 keystore.properties
+diag.properties
 *.jks
 *.keystore
 *.p12

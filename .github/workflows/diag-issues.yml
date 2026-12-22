@@ -28,5 +28,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DIAG_API: "https://wow-blog.app.workbuddy.host/.cloud/database/rest"
-          DIAG_KEY: "wbpk_dGlKhLDrZRLF6YuQQJWWWV_kdS84808B2F9Y1Wq6jVQpWQPvEASGH4c"
+          # 密钥只放仓库 Secrets，绝不入库；轮换见 README「诊断上报密钥」
+          DIAG_KEY: ${{ secrets.DIAG_KEY }}
         run: node scripts/diag-sync.mjs

@@ -157,9 +157,12 @@ public class MainActivity extends Activity {
      不再经主站（wow-d9s.pages.dev）：那台在境外 CF 的共享域名上，国内时通时断，
      超时只是白等一次；同一份清单放在站点仓库里，直连和代理各取一次更快也更稳。
      整个应用只有这一处联网。断网时别的都照旧，点检查更新只会提示检查失败。 */
-  private static final String SHARE_CODE = "K5FOLVJHQR";
+  /* 镜像分享码由构建期注入（diag.properties / SHARE_CODE 环境变量），不写入公开源码。
+     未配置时镜像清单不可用，自动回落到下面的 GitHub raw 后备清单。 */
+  private static final String SHARE_CODE = BuildConfig.SHARE_CODE;
   private static final String MIRROR_BASE = "https://wow-blog.app.workbuddy.host";
-  private static final String UPDATE_MANIFEST = MIRROR_BASE + "/dl/upscale.json?sharecode=" + SHARE_CODE;
+  private static final String UPDATE_MANIFEST = MIRROR_BASE + "/dl/upscale.json"
+      + (SHARE_CODE == null || SHARE_CODE.isEmpty() ? "" : "?sharecode=" + SHARE_CODE);
   /* 后备两条：站点仓库里的同一份清单。内容跟镜像清单一致，里面同样带着 ghUrl，
      读它也能拿到 Release 下载地址；直连被污染时换成代理前缀，取同一份文件。 */
   private static final String UPDATE_MANIFEST_GH =
@@ -187,6 +190,12 @@ public class MainActivity extends Activity {
 
   /* 清单的第三备：拿第一条代理前缀拼 raw 直链，和下载线路共用同一组前缀 */
   private static final String UPDATE_MANIFEST_GH_PROXY = GH_PROXIES[0] + UPDATE_MANIFEST_GH;
+  /* 更新下载与每一跳重定向只允许这些 https 域名，防止清单/桥被注入后
+     拉取任意地址或明文 http 包 */
+  private static final String[] UPDATE_HOSTS = {
+      "wow-blog.app.workbuddy.host", "github.com", "objects.githubusercontent.com",
+      "raw.githubusercontent.com", "ghfast.top", "ghproxy.net"
+  };
 
   /* 系统弹出「允许安装未知应用」时，先把包记在这儿，回到前台再接着装。
      路径同时落 SharedPreferences：去开关页那段时间进程可能被系统回收，
@@ -541,6 +550,7 @@ public class MainActivity extends Activity {
     @Override
     public WebResourceResponse handle(String path) {
       String p = normalize(path);
+      if (p == null) return plain(404, "Not Found");
       if (p.isEmpty() || p.endsWith("/")) p = p + "index.html";
 
       /* 不让 Service Worker 接管：资源随包走，缓存只会带来「装了新版还是旧页面」 */
@@ -558,6 +568,10 @@ public class MainActivity extends Activity {
   private static String normalize(String path) {
     String p = path == null ? "" : path.replaceAll("[/\\\\]{1,}", "/").trim();
     while (p.startsWith("/")) p = p.substring(1);
+    /* 显式拒绝 .. 段，不依赖 AssetManager 的路径规范化 */
+    for (String seg : p.split("/")) {
+      if ("..".equals(seg)) return null;
+    }
     return p;
   }
 
@@ -567,6 +581,19 @@ public class MainActivity extends Activity {
     Map<String, String> headers = new HashMap<>();
     /* 本地资源，禁掉 HTTP 缓存层，避免升级 APK 后 WebView 还拿旧文件 */
     headers.put("Cache-Control", "no-store");
+    /* 应用内页面是单文件内联脚本，除 inline 外与线上 CSP 等价；
+       不放行任何外站 connect-src，更新只由原生层发起 */
+    if ("text/html".equals(mime)) {
+      headers.put("Content-Security-Policy",
+          "default-src 'self'; "
+          + "script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'; "
+          + "style-src 'self' 'unsafe-inline'; "
+          + "img-src 'self' data: blob: content:; "
+          + "font-src 'self' data:; "
+          + "connect-src 'self' blob: data:; "
+          + "worker-src 'self' blob:; "
+          + "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'");
+    }
     String encoding = isText(mime) ? "utf-8" : null;
     return new WebResourceResponse(mime, encoding, code, reason, headers, in);
   }
@@ -824,17 +851,14 @@ public class MainActivity extends Activity {
       try {
         boolean realsr = "RealESRGAN".equals(model);
 
-        /* 1. 输入 PNG 落盘（页面传 data URL） */
-        String b64 = dataUrl;
-        int comma = b64.indexOf(',');
-        if (comma >= 0) b64 = b64.substring(comma + 1);
+        /* 1. 输入 PNG 流式落盘（页面传 data URL），不一次性解码成 byte[] */
         File dir = new File(getCacheDir(), "ncnn");
         dir.mkdirs();
         inFile = new File(dir, "in.png");
         FileOutputStream fo = new FileOutputStream(inFile);
-        fo.write(Base64.decode(b64, Base64.DEFAULT));
+        streamBase64(dataUrl, fo);
         fo.close();
-        b64 = null;
+        if (inFile.length() < 64) throw new IOException("输入图片数据不完整");
 
         /* 2. 模型从 assets 解到 filesDir（只解一次）。目录名有讲究：
            realcugan 二进制要求路径含 "models-pro"（据此定 prepadding），
@@ -1001,6 +1025,10 @@ public class MainActivity extends Activity {
         /* 取消触发的 IO 中断不算故障，记一行 INFO 就够，不打堆栈 */
         if (ncnnCancelled) {
           Diag.info("Infer", "已取消 " + model + " " + scale + "x");
+        } else if (e instanceof OutOfMemoryError) {
+          /* 内存不足是可恢复的用户环境问题，记 WARN 留本机，不刷自动上报议题 */
+          Diag.warn("Infer", "内存不足 " + model + " " + scale + "x: "
+              + e.getMessage(), null);
         } else {
           Diag.error("Infer", "异常 " + model + " " + scale + "x: " + e.getMessage(), e);
         }
@@ -1008,7 +1036,9 @@ public class MainActivity extends Activity {
           JSONObject o = new JSONObject();
           o.put("ok", false);
           o.put("error", ncnnCancelled ? "cancelled"
-              : (e.getMessage() == null ? "ncnn throw" : e.getMessage()));
+              : (e instanceof OutOfMemoryError
+                  ? "内存不足，请把「性能与内存保护」里的分块大小调小或内存保护阈值调低"
+                  : (e.getMessage() == null ? "ncnn throw" : e.getMessage())));
           ncnnResultJson = o.toString();
         } catch (Throwable ignore) {
           ncnnResultJson = ncnnCancelled
@@ -1085,6 +1115,35 @@ public class MainActivity extends Activity {
       }
     }
 
+    /* 把 data URL 的 base64 部分流式写盘，只用 8KB 缓冲。
+       2× 输出 PNG 动辄几十 MB，Base64.decode(String) 会一次分配整张图的
+       byte[]，叠加原 data URL 字符串与 Bitmap 很容易撞上堆上限（#24~#27）。 */
+    private static void streamBase64(String dataUrl, OutputStream out) throws IOException {
+      int comma = dataUrl == null ? -1 : dataUrl.indexOf(',');
+      if (comma < 0) throw new IOException("data URL 格式错误");
+      final String b64 = dataUrl.substring(comma + 1);
+      InputStream in = java.util.Base64.getMimeDecoder().wrap(new InputStream() {
+        int pos = 0;
+        @Override public int read() {
+          if (pos >= b64.length()) return -1;
+          return b64.charAt(pos++) & 0xFF;
+        }
+        @Override public int read(byte[] b, int off, int len) {
+          if (pos >= b64.length()) return -1;
+          int n = Math.min(len, b64.length() - pos);
+          for (int i = 0; i < n; i++) b[off + i] = (byte) b64.charAt(pos++);
+          return n;
+        }
+      });
+      try {
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+      } finally {
+        in.close();
+      }
+    }
+
     /* 一次 read 不保证读满，大图会截断成坏图，这里读到 EOF 为止 */
     private byte[] readAll(File f) {
       FileInputStream fi = null;
@@ -1126,20 +1185,20 @@ public class MainActivity extends Activity {
       }
     }
 
-    private void makeThumb(byte[] src, File out) {
+    private void makeThumb(File src, File out) {
       Bitmap bm = null, small = null;
       FileOutputStream fo = null;
       try {
         BitmapFactory.Options o = new BitmapFactory.Options();
         o.inJustDecodeBounds = true;
-        BitmapFactory.decodeByteArray(src, 0, src.length, o);
+        BitmapFactory.decodeFile(src.getAbsolutePath(), o);
         int w = o.outWidth, h = o.outHeight;
         if (w <= 0 || h <= 0) return;
         int sample = 1;
         while (w / (sample * 2) >= 300 && h / (sample * 2) >= 300) sample *= 2;
         o.inJustDecodeBounds = false;
         o.inSampleSize = sample;
-        bm = BitmapFactory.decodeByteArray(src, 0, src.length, o);
+        bm = BitmapFactory.decodeFile(src.getAbsolutePath(), o);
         if (bm == null) return;
         int tw = 300, th = Math.max(1, Math.round(bm.getHeight() * 300f / bm.getWidth()));
         if (bm.getWidth() <= 300) { tw = bm.getWidth(); th = bm.getHeight(); }
@@ -1163,17 +1222,19 @@ public class MainActivity extends Activity {
         boolean webp = head.indexOf("image/webp") >= 0;
         String mime = webp ? "image/webp" : "image/png";
         String ext = webp ? "webp" : "png";
-        byte[] bytes = Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT);
-        if (bytes.length < 64) return "";
+        if (dataUrl.length() - comma < 64) return "";
 
         File dir = histDir();
         String base = "h" + System.currentTimeMillis();
         String id = base;
         for (int k = 2; new File(dir, id + "." + ext).exists(); k++) id = base + "-" + k;
-        FileOutputStream fo = new FileOutputStream(new File(dir, id + "." + ext));
-        fo.write(bytes);
+        File img = new File(dir, id + "." + ext);
+        FileOutputStream fo = new FileOutputStream(img);
+        streamBase64(dataUrl, fo);
         fo.close();
-        makeThumb(bytes, new File(dir, id + "-t.webp"));
+        long bytes = img.length();
+        if (bytes < 64) { img.delete(); return ""; }
+        makeThumb(img, new File(dir, id + "-t.webp"));
 
         JSONObject m = new JSONObject(metaJson == null || metaJson.isEmpty() ? "{}" : metaJson);
         JSONObject item = new JSONObject();
@@ -1237,11 +1298,26 @@ public class MainActivity extends Activity {
           JSONObject o = a.optJSONObject(i);
           if (o == null || !id.equals(o.optString("id"))) continue;
           File f = new File(histDir(), id + "." + o.optString("ext", "png"));
-          if (!f.exists()) return "";
-          byte[] b = readAll(f);
-          if (b == null || b.length == 0) return "";
-          return "data:" + o.optString("mime", "image/png") + ";base64,"
-              + Base64.encodeToString(b, Base64.NO_WRAP);
+          if (!f.exists() || f.length() <= 0 || f.length() > 128L * 1024 * 1024) return "";
+          /* 流式编码：不再先 readAll 成 byte[] 再 Base64 出第二份大字符串 */
+          final StringBuilder sb = new StringBuilder(
+              "data:" + o.optString("mime", "image/png") + ";base64,");
+          OutputStream enc = java.util.Base64.getEncoder().wrap(new OutputStream() {
+            @Override public void write(int c) { sb.append((char) c); }
+            @Override public void write(byte[] b, int off, int len) {
+              for (int i = 0; i < len; i++) sb.append((char) b[off + i]);
+            }
+          });
+          FileInputStream fi = new FileInputStream(f);
+          try {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = fi.read(buf)) > 0) enc.write(buf, 0, n);
+            enc.flush();
+          } finally {
+            fi.close();
+          }
+          return sb.toString();
         }
       } catch (Throwable ignore) {
       }
@@ -2080,6 +2156,16 @@ public class MainActivity extends Activity {
         public void run() {
           File out = null;
           try {
+            /* 桥参数来自 JS：先校验来源域名与 sha256 格式，再动下载目录 */
+            if (url != null && !url.trim().isEmpty() && !allowedHost(resolveUrl(url))) {
+              throw new IOException("下载地址不在允许域名内");
+            }
+            if (ghUrl != null && !ghUrl.trim().isEmpty() && !allowedHost(resolveUrl(ghUrl))) {
+              throw new IOException("GitHub 下载地址不在允许域名内");
+            }
+            if (sha256 == null || !sha256.matches("(?i)[0-9a-f]{64}")) {
+              throw new IOException("更新清单缺少有效的 sha256");
+            }
             File dir = new File(getCacheDir(), "update");
             if (!dir.exists() && !dir.mkdirs()) throw new IOException("无法创建下载目录");
             File target = new File(dir, "wow-upscale-v" + expectCode + ".apk");
@@ -2163,8 +2249,16 @@ public class MainActivity extends Activity {
             });
           } catch (Exception e) {
             if (out != null && out.exists()) out.delete();
-            Diag.error("Update", "下载或安装失败: " + e.getMessage(), e);
-            emit("error", errOf("download", e));
+            if (e instanceof java.io.FileNotFoundException) {
+              /* 系统安装器拒签后重试，包可能已被清理：这是可恢复的用户态问题，
+                 给明确提示，不记 ERROR 也不刷自动上报议题（#29） */
+              Diag.warn("Update", "安装包已不存在，请重新下载: " + e.getMessage(), null);
+              emit("error", errOf("download",
+                  new IOException("安装包已被清理，请重新下载（若系统提示证书被拦截，请换用正式签名包）")));
+            } else {
+              Diag.error("Update", "下载或安装失败: " + e.getMessage(), e);
+              emit("error", errOf("download", e));
+            }
           }
         }
       }).start();
@@ -2407,17 +2501,41 @@ public class MainActivity extends Activity {
     }
   }
 
+  private static boolean allowedHost(URL u) {
+    if (u == null || !"https".equalsIgnoreCase(u.getProtocol())) return false;
+    String h = u.getHost();
+    if (h == null) return false;
+    h = h.toLowerCase(Locale.US);
+    for (String ok : UPDATE_HOSTS) {
+      if (h.equals(ok) || h.endsWith("." + ok)) return true;
+    }
+    return false;
+  }
+
   private long download(URL u, File out, long expect) throws IOException {
+    return downloadChecked(u, out, expect, 0);
+  }
+
+  private long downloadChecked(URL u, File out, long expect, int hops) throws IOException {
+    if (hops > 5) throw new IOException("下载重定向次数过多");
+    if (!allowedHost(u)) throw new IOException("下载地址不在允许域名内：" + u);
     HttpURLConnection c = (HttpURLConnection) u.openConnection();
     c.setConnectTimeout(NET_TIMEOUT_MS);
     c.setReadTimeout(DOWNLOAD_TIMEOUT_MS);
-    c.setInstanceFollowRedirects(true);
+    /* 手动逐跳校验重定向，不允许跳到白名单外或明文 http */
+    c.setInstanceFollowRedirects(false);
     /* 别让服务器回 gzip：APK 已经压缩过，压了反而要再解一遍，进度也对不上 */
     c.setRequestProperty("Accept-Encoding", "identity");
     InputStream in = null;
     FileOutputStream fo = null;
     try {
       int code = c.getResponseCode();
+      if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+        String loc = c.getHeaderField("Location");
+        c.disconnect();
+        if (loc == null) throw new IOException("重定向缺少 Location");
+        return downloadChecked(new URL(u, loc), out, expect, hops + 1);
+      }
       if (code != 200) throw new IOException("下载返回 HTTP " + code);
       long total = c.getContentLengthLong();
       if (total <= 0) total = expect;
@@ -2505,8 +2623,8 @@ public class MainActivity extends Activity {
   }
 
   /* 删掉 cache/update 里已经不用的安装包。
-     判定用版本号：不高于当前已装版本的都算旧包；比当前版本新的可能正等着装，
-     留着。装完新版第一次启动时，当前版本已经追平，旧包自然被清掉。 */
+     只删版本号严格小于当前已装版本的包：同版本包可能是用户正在重试安装
+     （例如系统安装器拒签后重装），删掉会直接导致 ENOENT（#29）。 */
   private JSONObject pruneOldApks() {
     JSONObject r = new JSONObject();
     int n = 0;
@@ -2519,7 +2637,8 @@ public class MainActivity extends Activity {
         for (File f : fs) {
           if (!f.isFile()) continue;
           if (!f.getName().toLowerCase().endsWith(".apk")) continue;
-          if (apkCodeOf(f) > local) continue;
+          int code = apkCodeOf(f);
+          if (code < 0 || code >= local) continue;
           long len = f.length();
           if (f.delete()) {
             n++;
@@ -2561,6 +2680,10 @@ public class MainActivity extends Activity {
   /* Android 8 起装 APK 要先有「安装未知应用」授权；没有就先跳系统开关页 */
   private void installApk(File apk) {
     try {
+      if (apk == null || !apk.isFile() || apk.length() <= 0) {
+        emit("error", errOf("install", new IOException("安装包不存在，请重新下载")));
+        return;
+      }
       if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
         pendingInstall = apk;
         prefs().edit().putString(K_PENDING_APK, apk.getAbsolutePath()).apply();
@@ -2704,7 +2827,7 @@ public class MainActivity extends Activity {
   }
 
   /* 写进 SAF 选中的目录；失败返回 null（调用方退回「下载」） */
-  private String saveToTree(Uri tree, String fileName, byte[] bytes) {
+  private String saveToTree(Uri tree, String fileName, String dataUrl) {
     OutputStream os = null;
     try {
       Uri dir = DocumentsContract.buildDocumentUriUsingTree(tree,
@@ -2713,7 +2836,7 @@ public class MainActivity extends Activity {
       if (file == null) return null;
       os = getContentResolver().openOutputStream(file);
       if (os == null) return null;
-      os.write(bytes);
+      Bridge.streamBase64(dataUrl, os);
       os.flush();
       return "已保存到「" + treeLabel(tree) + "」：" + fileName;
     } catch (Exception e) {
@@ -2735,17 +2858,27 @@ public class MainActivity extends Activity {
     return new String(bo.toByteArray(), "UTF-8");
   }
 
+  /* 文件名只取最后一段并去掉 ..，防止 name 来自 JS 时发生路径遍历 */
+  private static String safeFileName(String name) {
+    if (name == null) return "upscaled.png";
+    String n = name.trim().replace('\\', '/');
+    int slash = n.lastIndexOf('/');
+    if (slash >= 0) n = n.substring(slash + 1);
+    n = n.replace("..", "").replace('\0', ' ').trim();
+    if (n.isEmpty() || ".".equals(n)) return "upscaled.png";
+    return n;
+  }
+
   private String save(String dataUrl, String name) {
     try {
       int comma = dataUrl == null ? -1 : dataUrl.indexOf(',');
       if (comma < 0) return "图片数据不完整，请重新生成";
-      byte[] bytes = Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT);
-      String fileName = (name == null || name.trim().isEmpty()) ? "upscaled.png" : name.trim();
+      String fileName = safeFileName(name);
 
       /* 指定过目录就走目录：SAF 建文件，同名由系统自动改名 */
       String tree = prefs().getString(K_DIR, "");
       if (tree != null && !tree.isEmpty()) {
-        String msg = saveToTree(Uri.parse(tree), fileName, bytes);
+        String msg = saveToTree(Uri.parse(tree), fileName, dataUrl);
         if (msg != null) return msg;
         /* 目录失效（被删 / 权限被回收）就退到下载，别白等一场 */
       }
@@ -2761,7 +2894,7 @@ public class MainActivity extends Activity {
         if (uri == null) return "保存失败：系统没有给下载目录写权限";
         OutputStream os = getContentResolver().openOutputStream(uri);
         if (os == null) return "保存失败：无法写入下载目录";
-        os.write(bytes);
+        Bridge.streamBase64(dataUrl, os);
         os.close();
         return "已保存到「" + SAVE_LABEL + "」：" + fileName;
       }
@@ -2772,7 +2905,7 @@ public class MainActivity extends Activity {
       if (!dir.exists()) dir.mkdirs();
       File f = new File(dir, fileName);
       FileOutputStream fo = new FileOutputStream(f);
-      fo.write(bytes);
+      Bridge.streamBase64(dataUrl, fo);
       fo.close();
       return "已保存：" + f.getAbsolutePath();
     } catch (Exception e) {
