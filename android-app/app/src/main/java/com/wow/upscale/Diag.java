@@ -36,6 +36,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.TimeZone;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -95,6 +96,11 @@ public final class Diag {
     t.setDaemon(true);
     return t;
   });
+
+  /* 日志时间戳固定 UTC+8，与 scripts/diag-sync.mjs 的 +08:00 解析严格对齐。
+     设备时区若是其他地区，补报的旧日志会因时间偏移被误判为「新版复现」而顶开
+     已关闭议题，或新日志被误判为早于议题创建时间而漏评论。 */
+  private static final TimeZone LOG_TZ = TimeZone.getTimeZone("Asia/Shanghai");
 
   private static final Object FILE_LOCK = new Object();
   private static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> {
@@ -209,9 +215,9 @@ public final class Diag {
           if (prev.exists()) prev.delete();
           cur.renameTo(prev);
         }
-        FileOutputStream fo = new FileOutputStream(new File(dir, CUR_FILE), true);
-        fo.write(bytes);
-        fo.close();
+        try (FileOutputStream fo = new FileOutputStream(new File(dir, CUR_FILE), true)) {
+          fo.write(bytes);
+        }
       } catch (Throwable ignore) {
       }
     }
@@ -238,12 +244,18 @@ public final class Diag {
     return dir;
   }
 
+  private static SimpleDateFormat fmt(String pattern) {
+    SimpleDateFormat f = new SimpleDateFormat(pattern, Locale.US);
+    f.setTimeZone(LOG_TZ);
+    return f;
+  }
+
   private static String stampMs() {
-    return new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(new Date());
+    return fmt("yyyy-MM-dd HH:mm:ss.SSS").format(new Date());
   }
 
   private static String stampSec() {
-    return new SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(new Date());
+    return fmt("yyyy-MM-dd HH:mm:ss Z").format(new Date());
   }
 
   public static String redact(String raw) {
@@ -325,7 +337,7 @@ public final class Diag {
     sb.append("包名: ").append(ctx.getPackageName()).append('\n');
     try {
       PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
-      SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US);
+      SimpleDateFormat f = fmt("yyyy-MM-dd HH:mm");
       sb.append("安装时间: ").append(f.format(new Date(pi.firstInstallTime))).append('\n');
       sb.append("更新时间: ").append(f.format(new Date(pi.lastUpdateTime))).append('\n');
     } catch (Exception ignore) {
@@ -428,7 +440,7 @@ public final class Diag {
   /* 保存到系统「下载」。API 29 起走 MediaStore，更早的版本落到应用外部下载目录。 */
   public static String saveReport(Context ctx, String text) throws IOException {
     String name = "WowUpscale-diag-"
-        + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date()) + ".txt";
+        + fmt("yyyyMMdd-HHmmss").format(new Date()) + ".txt";
     byte[] bytes = text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
     if (Build.VERSION.SDK_INT >= 29) {
       ContentValues cv = new ContentValues();
@@ -456,9 +468,9 @@ public final class Diag {
     File dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
     if (dir == null) throw new IOException("找不到可写目录");
     if (!dir.exists() && !dir.mkdirs()) throw new IOException("无法创建下载目录");
-    FileOutputStream fo = new FileOutputStream(new File(dir, name));
-    fo.write(bytes);
-    fo.close();
+    try (FileOutputStream fo = new FileOutputStream(new File(dir, name))) {
+      fo.write(bytes);
+    }
     return "已保存到「下载」：" + name;
   }
 
@@ -470,11 +482,11 @@ public final class Diag {
     File[] old = dir.listFiles();
     if (old != null) for (File f : old) f.delete();
     String name = "WowUpscale-diag-"
-        + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date()) + ".txt";
+        + fmt("yyyyMMdd-HHmmss").format(new Date()) + ".txt";
     File file = new File(dir, name);
-    FileOutputStream fo = new FileOutputStream(file);
-    fo.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-    fo.close();
+    try (FileOutputStream fo = new FileOutputStream(file)) {
+      fo.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
     Uri uri = FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".fileprovider", file);
     Intent send = new Intent(Intent.ACTION_SEND);
     send.setType("text/plain");
@@ -595,6 +607,9 @@ public final class Diag {
       conn.setConnectTimeout(REPORT_TIMEOUT_MS);
       conn.setReadTimeout(REPORT_TIMEOUT_MS);
       conn.setRequestMethod("POST");
+      /* 固定上报地址无需重定向；关掉自动跟随，避免 3xx 时把 x-wb-webapp-access-key
+         一并带到非预期目标（HttpURLConnection 同协议重定向会保留自定义请求头） */
+      conn.setInstanceFollowRedirects(false);
       conn.setDoOutput(true);
       conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
       conn.setRequestProperty("User-Agent", "WowUpscale/" + versionName(ctx));

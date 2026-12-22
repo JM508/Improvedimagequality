@@ -30,6 +30,8 @@ if (!TOKEN || !REPO || !KEY) {
 async function cloud(path, init = {}) {
   const r = await fetch(API + path, {
     ...init,
+    /* 云数据面地址固定，不跟随 3xx，避免把 x-wb-webapp-access-key 带到重定向目标 */
+    redirect: "error",
     headers: {
       "x-wb-webapp-access-key": KEY,
       "Origin": ORIGIN,
@@ -88,7 +90,7 @@ function vcOf(body) {
   return m ? Number(m[1]) : 0;
 }
 
-/* 日志发生时间（Diag 用北京时间写「yyyy-MM-dd HH:mm:ss.SSS」）。
+/* 日志发生时间（Diag 固定 UTC+8 写「yyyy-MM-dd HH:mm:ss.SSS」）。
    补报的旧日志入库时间很新，但发生时间早于议题关闭/创建时间，
    不能拿它当「新版复现」去顶开或评论议题。 */
 function reportTimeOf(row) {
