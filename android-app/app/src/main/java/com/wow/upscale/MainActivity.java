@@ -244,8 +244,9 @@ public class MainActivity extends Activity {
   protected void onCreate(@Nullable Bundle state) {
     super.onCreate(state);
 
-    /* 诊断日志：滚动记录 + 崩溃兜底，只落本机 filesDir */
+    /* 诊断日志：滚动记录 + 崩溃兜底，只落本机 filesDir（ERROR/CRASH 按开关脱敏上报） */
     Diag.install(this);
+    Diag.registerSecrets(java.util.Collections.singletonList(BuildConfig.DIAG_KEY));
 
     /* 装完新版第一次启动时，把 cache 里旧的安装包清掉（设置里可以关）。
        放后台线程，别耽误页面起来 */
@@ -728,8 +729,8 @@ public class MainActivity extends Activity {
     /* ── 原生 ncnn 超分通道 ───────────────────────────────
        WebView 里的 wasm 推理是单线程 CPU，太慢。这里照 Pixiv-Shaft 的做法：
        jniLibs 里的 realsr/realcugan 可执行文件（实为 ELF 程序，Vulkan GPU 跑
-       ncnn）用 ProcessBuilder 起进程，stdout 解析进度，结果 PNG 以 data URL
-       回传。页面检测不到这两个方法时走原 wasm 路径，网页版不受影响。
+       ncnn）用 ProcessBuilder 起进程，stdout 解析进度，结果 PNG 落盘后由站内
+       URL 流式回传。页面检测不到这两个方法时走原 wasm 路径，网页版不受影响。
        Android 10+ 禁止执行 data 目录文件，所以可执行文件必须走 jniLibs
        （useLegacyPackaging true）解包到 nativeLibraryDir，那边不受限。 */
 
@@ -1297,11 +1298,15 @@ public class MainActivity extends Activity {
         for (int i = 0; i < a.length(); i++) {
           JSONObject o = a.optJSONObject(i);
           if (o == null || !id.equals(o.optString("id"))) continue;
-          File f = new File(histDir(), id + "." + o.optString("ext", "png"));
+          String hid = safeFileName(id);
+          String ext = safeFileName(o.optString("ext", "png"));
+          if ("upscaled.png".equals(ext)) ext = "png";
+          String mime = o.optString("mime", "image/png");
+          if (!"image/png".equals(mime) && !"image/webp".equals(mime)) mime = "image/png";
+          File f = new File(histDir(), hid + "." + ext);
           if (!f.exists() || f.length() <= 0 || f.length() > 128L * 1024 * 1024) return "";
           /* 流式编码：不再先 readAll 成 byte[] 再 Base64 出第二份大字符串 */
-          final StringBuilder sb = new StringBuilder(
-              "data:" + o.optString("mime", "image/png") + ";base64,");
+          final StringBuilder sb = new StringBuilder("data:" + mime + ";base64,");
           OutputStream enc = java.util.Base64.getEncoder().wrap(new OutputStream() {
             @Override public void write(int c) { sb.append((char) c); }
             @Override public void write(byte[] b, int off, int len) {
@@ -2373,11 +2378,18 @@ public class MainActivity extends Activity {
   /* 取一个 URL 开头的一小段计时，返回 {拿到的字节数, 耗时毫秒}。
      服务器不认 Range 时会回 200 整包，这里读够一段就断开，不把整包拉下来。 */
   private long[] probeOne(String raw) throws IOException {
-    URL u = resolveUrl(raw);
+    return probeChecked(resolveUrl(raw), 0);
+  }
+
+  /* 测速同样受域名白名单约束，且逐跳校验重定向：
+     线路地址来自清单，未校验时会向任意域名发请求并放任自动跳转。 */
+  private long[] probeChecked(URL u, int hops) throws IOException {
+    if (hops > 5) throw new IOException("测速重定向次数过多");
+    if (!allowedHost(u)) throw new IOException("测速地址不在允许域名内：" + u);
     HttpURLConnection c = (HttpURLConnection) u.openConnection();
     c.setConnectTimeout(PROBE_TIMEOUT_MS);
     c.setReadTimeout(PROBE_TIMEOUT_MS);
-    c.setInstanceFollowRedirects(true);
+    c.setInstanceFollowRedirects(false);
     c.setRequestProperty("Range", "bytes=0-" + (PROBE_BYTES - 1));
     c.setRequestProperty("Accept-Encoding", "identity");
     c.setRequestProperty("Cache-Control", "no-cache");
@@ -2385,6 +2397,12 @@ public class MainActivity extends Activity {
     long t0 = System.currentTimeMillis();
     try {
       int code = c.getResponseCode();
+      if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+        String loc = c.getHeaderField("Location");
+        c.disconnect();
+        if (loc == null) throw new IOException("重定向缺少 Location");
+        return probeChecked(new URL(u, loc), hops + 1);
+      }
       if (code != 200 && code != 206) throw new IOException("探测返回 HTTP " + code);
       in = new BufferedInputStream(c.getInputStream(), 32 * 1024);
       byte[] buf = new byte[32 * 1024];
@@ -2464,16 +2482,30 @@ public class MainActivity extends Activity {
   }
 
   private JSONObject fetchJsonOnce(String url) throws Exception {
-    URL u = new URL(url + (url.indexOf('?') >= 0 ? "&" : "?") + "v=" + System.currentTimeMillis());
+    return fetchJsonChecked(new URL(
+        url + (url.indexOf('?') >= 0 ? "&" : "?") + "v=" + System.currentTimeMillis()), 0);
+  }
+
+  /* 清单源同样只允许白名单 https 域名，逐跳校验重定向，
+     避免代理源被劫持后把清单请求引到站外 */
+  private JSONObject fetchJsonChecked(URL u, int hops) throws Exception {
+    if (hops > 5) throw new IOException("清单重定向次数过多");
+    if (!allowedHost(u)) throw new IOException("清单地址不在允许域名内：" + u);
     HttpURLConnection c = (HttpURLConnection) u.openConnection();
     c.setConnectTimeout(MANIFEST_TIMEOUT_MS);
     c.setReadTimeout(MANIFEST_TIMEOUT_MS);
-    c.setInstanceFollowRedirects(true);
+    c.setInstanceFollowRedirects(false);
     c.setRequestProperty("Accept", "application/json");
     c.setRequestProperty("Cache-Control", "no-cache");
     InputStream in = null;
     try {
       int code = c.getResponseCode();
+      if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+        String loc = c.getHeaderField("Location");
+        c.disconnect();
+        if (loc == null) throw new IOException("重定向缺少 Location");
+        return fetchJsonChecked(new URL(u, loc), hops + 1);
+      }
       if (code != 200) throw new IOException("清单返回 HTTP " + code);
       in = c.getInputStream();
       ByteArrayOutputStream bo = new ByteArrayOutputStream();
@@ -2870,6 +2902,7 @@ public class MainActivity extends Activity {
   }
 
   private String save(String dataUrl, String name) {
+    OutputStream os = null;
     try {
       int comma = dataUrl == null ? -1 : dataUrl.indexOf(',');
       if (comma < 0) return "图片数据不完整，请重新生成";
@@ -2892,10 +2925,10 @@ public class MainActivity extends Activity {
             Environment.DIRECTORY_DOWNLOADS + "/" + SAVE_SUB);
         Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
         if (uri == null) return "保存失败：系统没有给下载目录写权限";
-        OutputStream os = getContentResolver().openOutputStream(uri);
+        os = getContentResolver().openOutputStream(uri);
         if (os == null) return "保存失败：无法写入下载目录";
         Bridge.streamBase64(dataUrl, os);
-        os.close();
+        os.flush();
         return "已保存到「" + SAVE_LABEL + "」：" + fileName;
       }
 
@@ -2904,12 +2937,14 @@ public class MainActivity extends Activity {
       File dir = new File(base, SAVE_SUB);
       if (!dir.exists()) dir.mkdirs();
       File f = new File(dir, fileName);
-      FileOutputStream fo = new FileOutputStream(f);
-      Bridge.streamBase64(dataUrl, fo);
-      fo.close();
+      os = new FileOutputStream(f);
+      Bridge.streamBase64(dataUrl, os);
+      os.flush();
       return "已保存：" + f.getAbsolutePath();
     } catch (Exception e) {
       return "保存失败：" + e.getMessage();
+    } finally {
+      if (os != null) try { os.close(); } catch (IOException ignore) {}
     }
   }
 

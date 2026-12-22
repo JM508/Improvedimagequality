@@ -3,9 +3,9 @@
    起一个本地 HTTP 服务，而不是直接 file:// 打开页面，原因就一个：
    页面要在 Blob worker 里 import() 运行环境，还要 fetch 模型和 wasm，
    这些在 file:// 下全被 CORS 拦死。换成 127.0.0.1 之后浏览器行为和线上
-   一样，只差一个不发 CSP 头，wasm 反倒省了放行。
+   一样，HTML 响应同样带 CSP（放行 wasm-unsafe-eval 与 blob worker）。
 
-   服务只绑回环地址，端口随机，进程退出就关。 */
+   服务只绑回环地址，端口随机，进程退出就关；HTML 响应注入与线上等价的 CSP。 */
 const { app, BrowserWindow, shell, Menu, dialog } = require("electron");
 const path = require("path");
 const fs = require("fs");
@@ -64,11 +64,28 @@ function startServer() {
       fs.stat(file, (err, st) => {
         if (err || !st.isFile()) { res.writeHead(404).end("not found"); return; }
         const type = MIME[path.extname(file).toLowerCase()] || "application/octet-stream";
-        res.writeHead(200, {
+        const headers = {
           "Content-Type": type,
           "Content-Length": st.size,
           "Cache-Control": "no-cache"
-        });
+        };
+        if (type.startsWith("text/html")) {
+          /* 页面为单文件内联脚本，除 inline 外与线上 CSP 等价 */
+          headers["Content-Security-Policy"] = [
+            "default-src 'self'",
+            "script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'",
+            "style-src 'self' 'unsafe-inline'",
+            "img-src 'self' data: blob:",
+            "font-src 'self' data:",
+            "connect-src 'self' blob: data:",
+            "worker-src 'self' blob:",
+            "object-src 'none'",
+            "base-uri 'self'",
+            "form-action 'self'",
+            "frame-ancestors 'none'"
+          ].join("; ");
+        }
+        res.writeHead(200, headers);
         fs.createReadStream(file).pipe(res);
       });
     });

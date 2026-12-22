@@ -21,7 +21,8 @@ android {
   }
   def diagKey = System.getenv("DIAG_KEY") ?: localDiag.getProperty("diag.key", "")
   def shareCode = System.getenv("SHARE_CODE") ?: localDiag.getProperty("share.code", "")
-  def esc = { s -> String.valueOf(s).replace('\\', '\\\\').replace('"', '\\"') }
+  def esc = { s -> String.valueOf(s).replace('\\', '\\\\').replace('"', '\\"')
+      .replace('\r', '\\r').replace('\n', '\\n') }
 
   defaultConfig {
     applicationId "com.wow.upscale"

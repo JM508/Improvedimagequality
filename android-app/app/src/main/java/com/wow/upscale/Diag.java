@@ -57,7 +57,8 @@ import java.util.regex.Pattern;
    4. 环境摘要：版本、机型、系统、ColorOS 版本、WebView、屏幕、内存、当前
       设置项，拼在报告最前面，反馈时不用再问一遍。
 
-   日志只在设备本地，不联网上传。写盘走单线程队列，调用方不会被 IO 卡住。
+   日志写盘只落设备本地；ERROR / CRASH 摘要按开关脱敏后异步上报（见下方 autoReport）。
+   写盘走单线程队列，调用方不会被 IO 卡住。
    崩溃那条是例外：进程马上要没了，必须同步写完再交给系统。 */
 public final class Diag {
 
@@ -74,9 +75,9 @@ public final class Diag {
   private static final String K_REPORT_TS = "diag_report_ts";
 
   /* 异常自动上报：ERROR / CRASH 落盘后异步写入云服务数据面（国内腾讯云节点，
-     实测单条 0.2~0.4 秒）。表 diag_reports 只允许匿名插入、读取与标记已同步，
-     由仓库的 GitHub Actions 定时拉取并开成 Issue。失败不写日志（否则递归），
-     每条只报一次；启动时把上次进程没报出去的最近几条补报一遍。
+     实测单条 0.2~0.4 秒），由仓库的 GitHub Actions 定时拉取并开成公开 Issue。
+     数据面需要构建期注入的 x-wb-webapp-access-key 鉴权；为空时自动跳过上报。
+     失败不写日志（否则递归），每条只报一次；启动时只补报最近 2 小时未报出的日志。
      开关默认开，存在 wow_settings 里。 */
   private static final String REPORT_URL = "https://wow-blog.app.workbuddy.host/.cloud/database/rest/diag_reports";
   private static final String REPORT_ORIGIN = "https://wow-blog.app.workbuddy.host";
