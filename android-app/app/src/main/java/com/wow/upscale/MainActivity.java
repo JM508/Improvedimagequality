@@ -244,10 +244,11 @@ public class MainActivity extends Activity {
   protected void onCreate(@Nullable Bundle state) {
     super.onCreate(state);
 
+    /* 云上报密钥与镜像分享码都可能出现在更新链的 URL 里，
+       必须在 Diag.install 启动补报线程之前登记，避免旧日志补报时脱敏尚未生效 */
+    Diag.registerSecrets(Arrays.asList(BuildConfig.DIAG_KEY, BuildConfig.SHARE_CODE));
     /* 诊断日志：滚动记录 + 崩溃兜底，只落本机 filesDir（ERROR/CRASH 按开关脱敏上报） */
     Diag.install(this);
-    /* 云上报密钥与镜像分享码都可能出现在更新链的 URL 里，一起登记脱敏 */
-    Diag.registerSecrets(Arrays.asList(BuildConfig.DIAG_KEY, BuildConfig.SHARE_CODE));
 
     /* 装完新版第一次启动时，把 cache 里旧的安装包清掉（设置里可以关）。
        放后台线程，别耽误页面起来 */
@@ -303,10 +304,21 @@ public class MainActivity extends Activity {
       @Override
       public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
         Uri u = (req == null) ? null : req.getUrl();
+        if (u == null) return plain(403, "Forbidden");
+        String scheme = u.getScheme();
+        /* data/blob 只在本地内存里，不产生外站网络请求 */
+        if ("data".equalsIgnoreCase(scheme) || "blob".equalsIgnoreCase(scheme)) {
+          return loader.shouldInterceptRequest(u);
+        }
         /* 原生推理结果走站内 URL 流式读文件，不再经 Base64 字符串回传 */
-        if (u != null && HOST_AUTHORITY.equalsIgnoreCase(u.getHost())
+        if (HOST_AUTHORITY.equalsIgnoreCase(u.getHost())
             && "/__wow_ncnn/result.png".equals(u.getPath())) {
           return serveNcnnResult();
+        }
+        /* 非站内子资源直接 403 空响应，与 shouldOverrideUrlLoading 形成双层白名单：
+           即使 CSP 未完整执行，页面也无法加载外站脚本、图片或发起外站请求 */
+        if (!HOST_AUTHORITY.equalsIgnoreCase(u.getHost())) {
+          return plain(403, "Forbidden");
         }
         return loader.shouldInterceptRequest(u);
       }
@@ -1119,13 +1131,16 @@ public class MainActivity extends Activity {
     }
 
     private synchronized void histWrite(org.json.JSONArray a) {
-      FileOutputStream fo = null;
+      /* 先写临时文件再原子 rename，避免进程中断把 index.json 截断成半截 JSON */
+      File tmp = new File(histDir(), ".index.json.tmp");
       try {
-        fo = new FileOutputStream(new File(histDir(), "index.json"));
-        fo.write(a.toString().getBytes("UTF-8"));
+        try (FileOutputStream fo = new FileOutputStream(tmp)) {
+          fo.write(a.toString().getBytes("UTF-8"));
+          fo.flush();
+        }
+        if (!tmp.renameTo(new File(histDir(), "index.json"))) tmp.delete();
       } catch (Throwable ignore) {
-      } finally {
-        if (fo != null) try { fo.close(); } catch (IOException ignore) {}
+        tmp.delete();
       }
     }
 

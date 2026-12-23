@@ -108,19 +108,38 @@ function oneLine(s, max) {
   return t.length > max ? t.slice(0, max - 1) + "…" : t;
 }
 
+/* 上报内容来自客户端，可含 Markdown 围栏或 HTML 注释；
+   不处理的话能闭合 ~~~text 代码块、伪造 diag-sig 标记或注入任意 Issue 正文 */
+function safeFence(s) {
+  return String(s || "")
+      .replace(/(~{3,}|`{3,})/g, (m) => m.split("").join("\u200b"))
+      .replace(/<!--/g, "< !--")
+      .replace(/-->/g, "-- >")
+      .replace(/<\/(details)>/gi, "< /$1>")
+      .trim();
+}
+
+function safeCell(s, max) {
+  return oneLine(s, max).replace(/\|/g, "\\|") || "-";
+}
+
+function safeAtom(s, max) {
+  return String(s == null ? "" : s).replace(/[^A-Za-z0-9_.\-]/g, "?").slice(0, max) || "?";
+}
+
 function buildBody(row, sig) {
-  const msg = String(row.msg || "").replace(/<!--/g, "< !--").replace(/-->/g, "-- >").trim();
+  const msg = safeFence(row.msg);
   return [
-    `### ${row.level} · ${row.tag}`,
+    `### ${safeAtom(row.level, 12)} · ${safeAtom(row.tag, 32)}`,
     "",
     "| 项 | 值 |",
     "|---|---|",
-    `| 应用版本 | ${row.ver}（vc${row.vc}） |`,
-    `| 发生时间 | ${row.ts || "-"} |`,
-    `| 机型 | ${row.model || "-"} |`,
-    `| 系统 | ${row.os || "-"} |`,
-    `| ColorOS | ${row.cos || "-"} |`,
-    `| 上报入库 | ${row.created_at || "-"} |`,
+    `| 应用版本 | ${safeCell(row.ver, 24)}（vc${safeAtom(row.vc, 8)}） |`,
+    `| 发生时间 | ${safeCell(row.ts, 32)} |`,
+    `| 机型 | ${safeCell(row.model, 64)} |`,
+    `| 系统 | ${safeCell(row.os, 64)} |`,
+    `| ColorOS | ${safeCell(row.cos, 64)} |`,
+    `| 上报入库 | ${safeCell(row.created_at, 48)} |`,
     "",
     "<details><summary>异常摘要</summary>",
     "",
@@ -190,7 +209,7 @@ async function main() {
           const newerThanIssue = reportTimeOf(row) > Date.parse(it.created_at || 0);
           if (age > COMMENT_GAP_MS && newerThanIssue) {
             const c = await gh("POST", `/repos/${REPO}/issues/${it.number}/comments`, {
-              body: `再次出现：${row.ver}（vc${row.vc}）· ${row.model || "-"} · ${row.created_at || row.ts}`,
+              body: `再次出现：${safeCell(row.ver, 24)}（vc${safeAtom(row.vc, 8)}）· ${safeCell(row.model, 64)} · ${safeCell(row.created_at || row.ts, 48)}`,
             });
             if (c.ok) {
               commented++;
@@ -203,7 +222,7 @@ async function main() {
             && reportTimeOf(row) > Date.parse(it.closed_at || it.created_at || 0)) {
           await gh("PATCH", `/repos/${REPO}/issues/${it.number}`, { state: "open" });
           await gh("POST", `/repos/${REPO}/issues/${it.number}/comments`, {
-            body: `问题再次出现：${row.ver}（vc${row.vc}）· ${row.model || "-"} · ${row.created_at || row.ts}`,
+            body: `问题再次出现：${safeCell(row.ver, 24)}（vc${safeAtom(row.vc, 8)}）· ${safeCell(row.model, 64)} · ${safeCell(row.created_at || row.ts, 48)}`,
           });
           it.state = "open";
           it.updated_at = new Date().toISOString();
@@ -220,7 +239,7 @@ async function main() {
         skipped++;
         continue;
       }
-      const title = `[应用异常] ${row.level} · ${row.tag} · ${oneLine(row.msg, 48)}`;
+      const title = `[应用异常] ${safeAtom(row.level, 12)} · ${safeAtom(row.tag, 32)} · ${safeCell(row.msg, 48).replace(/<!--|-->/g, "")}`;
       const r = await gh("POST", `/repos/${REPO}/issues`, {
         title,
         body: buildBody(row, sig),
