@@ -398,10 +398,15 @@ public class MainActivity extends Activity {
         if (bad && consoleLogs < 60) {
           consoleLogs++;
           String where = msg.sourceId() == null ? "" : msg.sourceId() + ":" + msg.lineNumber();
-          if (lv == android.webkit.ConsoleMessage.MessageLevel.ERROR) {
-            Diag.error("Web", msg.message() + " (" + where + ")", null);
+          String body = msg.message() == null ? "" : msg.message();
+          /* 系统错误页的相对资源加载失败（#2）是 WebView 自身噪声，不是应用缺陷：
+             降为 WARN 留本机日志，不自动上报开议题 */
+          boolean webviewNoise = body.contains("chrome-error://")
+              || body.contains("Not allowed to load local resource");
+          if (lv == android.webkit.ConsoleMessage.MessageLevel.ERROR && !webviewNoise) {
+            Diag.error("Web", body + " (" + where + ")", null);
           } else {
-            Diag.warn("Web", msg.message() + " (" + where + ")", null);
+            Diag.warn("Web", body + " (" + where + ")", null);
           }
         }
         return false;
@@ -1031,8 +1036,13 @@ public class MainActivity extends Activity {
         } else if (ncnnCancelled) {
           Diag.info("Infer", "已取消 " + model + " " + scale + "x");
         } else {
-          Diag.error("Infer", "失败 " + model + " " + scale + "x: "
-              + o.optString("error", "?"), null);
+          String failMsg = o.optString("error", "?");
+          if (Diag.isOomMessage(failMsg)) {
+            /* native 侧内存分配失败（#3、#7~#25、#27 的 stderr 形态）也按环境处理 */
+            Diag.warn("Infer", "内存不足 " + model + " " + scale + "x: " + failMsg, null);
+          } else {
+            Diag.error("Infer", "失败 " + model + " " + scale + "x: " + failMsg, null);
+          }
         }
         ncnnPush("window.__wowNcnnDone&&window.__wowNcnnDone()");
       } catch (Throwable e) {
@@ -1040,7 +1050,7 @@ public class MainActivity extends Activity {
         /* 取消触发的 IO 中断不算故障，记一行 INFO 就够，不打堆栈 */
         if (ncnnCancelled) {
           Diag.info("Infer", "已取消 " + model + " " + scale + "x");
-        } else if (e instanceof OutOfMemoryError) {
+        } else if (Diag.isOom(e)) {
           /* 内存不足是可恢复的用户环境问题，记 WARN 留本机，不刷自动上报议题 */
           Diag.warn("Infer", "内存不足 " + model + " " + scale + "x: "
               + e.getMessage(), null);

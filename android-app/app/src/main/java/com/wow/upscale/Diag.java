@@ -136,7 +136,10 @@ public final class Diag {
         try {
           String head = "Thread=" + t.getName() + ": " + e.getClass().getName()
               + ": " + String.valueOf(e.getMessage());
-          writeSync(appContext, "CRASH", "UncaughtException", head, e, null);
+          /* 内存不足属设备内存环境，仍保留原崩溃行为与本机日志，
+             但降为 WARN 不自动上报开议题（#26 类 CRASH 就是这么来的） */
+          String level = isOom(e) ? "WARN" : "CRASH";
+          writeSync(appContext, level, "UncaughtException", head, e, null);
         } catch (Throwable ignore) {
         }
         if (prev != null) prev.uncaughtException(t, e);
@@ -161,6 +164,28 @@ public final class Diag {
 
   public static void info(String tag, String message) {
     enqueue("INFO", tag, message, null);
+  }
+
+  /* 内存不足判定：覆盖 Java OutOfMemoryError、native 分配失败文本及 cause 链。
+     这类问题只留本机日志与用户提示，不自动上报开公开议题。 */
+  public static boolean isOom(Throwable t) {
+    for (int i = 0; t != null && i < 8; i++) {
+      if (t instanceof OutOfMemoryError || isOomMessage(t.getMessage())) return true;
+      Throwable c = t.getCause();
+      if (c == t) break;
+      t = c;
+    }
+    return false;
+  }
+
+  public static boolean isOomMessage(String s) {
+    if (s == null) return false;
+    String m = s.toLowerCase(Locale.US);
+    return m.contains("outofmemoryerror")
+        || m.contains("out of memory")
+        || m.contains("failed to allocate")
+        || m.contains("std::bad_alloc")
+        || m.contains("cannot allocate memory");
   }
 
   public static void warn(String tag, String message, Throwable t) {
