@@ -2097,14 +2097,35 @@ public class MainActivity extends Activity {
             || t instanceof java.net.SocketTimeoutException
             || t instanceof java.net.SocketException
             || t instanceof java.net.NoRouteToHostException
-            || t instanceof javax.net.ssl.SSLException) {
+            || t instanceof javax.net.ssl.SSLException
+            || t instanceof java.util.concurrent.TimeoutException) {
           return true;
         }
+        /* 部分机型/网络栈会把 DNS 失败或超时包装成普通 IOException，
+           cause 链里没有 UnknownHostException / SocketTimeoutException，
+           只有消息里带网络故障特征（#6 的 Unable to resolve host、#30 的 timeout）。
+           按消息兜底，避免这类环境错误仍被当成应用异常上报开议题。 */
+        String msg = t.getMessage();
+        if (msg != null && isNetErrorMessage(msg)) return true;
         Throwable c = t.getCause();
         if (c == t) break;
         t = c;
       }
       return false;
+    }
+
+    private static boolean isNetErrorMessage(String s) {
+      String m = s.toLowerCase(java.util.Locale.US);
+      return m.contains("unable to resolve host")
+          || m.contains("unknown host")
+          || m.contains("no address associated")
+          || m.contains("network is unreachable")
+          || m.contains("connection reset")
+          || m.contains("connection refused")
+          || m.contains("connection abort")
+          || m.contains("failed to connect")
+          || m.contains("timed out")
+          || m.contains("timeout");
     }
 
     /* 页面把来源（启动自动 / 手动点击）传进来，回传时原样带回。
