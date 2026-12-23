@@ -117,7 +117,7 @@ public final class Diag {
   private static final Pattern WB_KEY = Pattern.compile("\\bwbpk_[A-Za-z0-9_\\-]{16,}");
   private static final Pattern AIZA_KEY = Pattern.compile("\\bAIza[A-Za-z0-9_\\-]{10,}");
   private static final Pattern BEARER = Pattern.compile("(?i)(\\bBearer\\s+)[A-Za-z0-9._\\-+/=:~]{8,}");
-  private static final Pattern QUERY_KEY = Pattern.compile("(?i)([?&](?:key|api_key|apikey|token|access_token)=)[^&\\s\"']+");
+  private static final Pattern QUERY_KEY = Pattern.compile("(?i)([?&](?:key|api_key|apikey|token|access_token|sharecode)=)[^&\\s\"']+");
   private static final Pattern JSON_KEY = Pattern.compile("(?i)(\"(?:apiKey|api_key|authorization|x-api-key)\"\\s*:\\s*\")[^\"]+(\")");
   private static final Pattern ENTRY = Pattern.compile(
       "^(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d{3}) \\[(\\w+)\\] ([^:]+): (.*)$");
@@ -548,7 +548,7 @@ public final class Diag {
     String last = p.getString(K_REPORT_TS, "");
     if (last == null) last = "";
     long cutoff = System.currentTimeMillis() - PENDING_MAX_AGE_MS;
-    SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US);
+    SimpleDateFormat fmt = fmt("yyyy-MM-dd HH:mm:ss.SSS");
     List<String[]> pending = new ArrayList<>();
     for (String line : raw.split("\n")) {
       Matcher m = ENTRY.matcher(line);
@@ -616,9 +616,9 @@ public final class Diag {
       conn.setRequestProperty("x-wb-webapp-access-key", REPORT_KEY);
       conn.setRequestProperty("Origin", REPORT_ORIGIN);
       conn.setRequestProperty("Prefer", "return=minimal");
-      OutputStream os = conn.getOutputStream();
-      os.write(bytes);
-      os.close();
+      try (OutputStream os = conn.getOutputStream()) {
+        os.write(bytes);
+      }
       int code = conn.getResponseCode();
       return code >= 200 && code < 300;
     } catch (Throwable ignore) {
@@ -641,13 +641,11 @@ public final class Diag {
 
   private static String readIfExists(File f) {
     if (!f.isFile()) return "";
-    try {
-      FileInputStream in = new FileInputStream(f);
+    try (FileInputStream in = new FileInputStream(f)) {
       ByteArrayOutputStream bo = new ByteArrayOutputStream();
       byte[] buf = new byte[8192];
       int n;
       while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
-      in.close();
       return new String(bo.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
     } catch (Throwable e) {
       return "";

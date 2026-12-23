@@ -595,10 +595,10 @@
     return new Promise(function (resolve, reject) {
       if (c.toBlob) {
         c.toBlob(function (b) {
-          if (!b) { reject(new Error("t_input_enc")); return; }
+          if (!b) { reject(new Error(window.__wowI18n.t("t_input_enc"))); return; }
           var fr = new FileReader();
           fr.onload = function () { resolve(String(fr.result)); };
-          fr.onerror = function () { reject(new Error("t_input_read")); };
+          fr.onerror = function () { reject(new Error(window.__wowI18n.t("t_input_read"))); };
           fr.readAsDataURL(b);
         }, "image/png");
       } else {

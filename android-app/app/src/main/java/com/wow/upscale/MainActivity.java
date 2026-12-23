@@ -246,7 +246,8 @@ public class MainActivity extends Activity {
 
     /* 诊断日志：滚动记录 + 崩溃兜底，只落本机 filesDir（ERROR/CRASH 按开关脱敏上报） */
     Diag.install(this);
-    Diag.registerSecrets(java.util.Collections.singletonList(BuildConfig.DIAG_KEY));
+    /* 云上报密钥与镜像分享码都可能出现在更新链的 URL 里，一起登记脱敏 */
+    Diag.registerSecrets(Arrays.asList(BuildConfig.DIAG_KEY, BuildConfig.SHARE_CODE));
 
     /* 装完新版第一次启动时，把 cache 里旧的安装包清掉（设置里可以关）。
        放后台线程，别耽误页面起来 */
@@ -1314,9 +1315,13 @@ public class MainActivity extends Activity {
           String mime = o.optString("mime", "image/png");
           if (!"image/png".equals(mime) && !"image/webp".equals(mime)) mime = "image/png";
           File f = new File(histDir(), hid + "." + ext);
-          if (!f.exists() || f.length() <= 0 || f.length() > 128L * 1024 * 1024) return "";
-          /* 流式编码：不再先 readAll 成 byte[] 再 Base64 出第二份大字符串 */
-          final StringBuilder sb = new StringBuilder("data:" + mime + ";base64,");
+          /* 64 MB 上限：再大的图转 Base64 字符串会顶爆 Java 堆（UTF-16 下
+             每字节约 2.67 字符），与其必 OOM，不如让页面走「历史项缺失」提示 */
+          if (!f.exists() || f.length() <= 0 || f.length() > 64L * 1024 * 1024) return "";
+          /* 流式编码 + 按最终长度预分配：不再先 readAll 成 byte[]，
+             也避免 StringBuilder 扩容时新旧字符数组同时驻留形成峰值 */
+          final StringBuilder sb = new StringBuilder((int) (f.length() * 4 / 3) + 32);
+          sb.append("data:").append(mime).append(";base64,");
           OutputStream enc = java.util.Base64.getEncoder().wrap(new OutputStream() {
             @Override public void write(int c) { sb.append((char) c); }
             @Override public void write(byte[] b, int off, int len) {
@@ -1494,10 +1499,13 @@ public class MainActivity extends Activity {
               Environment.DIRECTORY_PICTURES + "/" + SAVE_SUB);
           Uri uri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
           if (uri == null) return "保存失败：系统没有给相册写权限";
-          OutputStream os = getContentResolver().openOutputStream(uri);
-          if (os == null) return "保存失败：无法写入相册";
-          os.write(bytes);
-          os.close();
+          try (OutputStream os = getContentResolver().openOutputStream(uri)) {
+            if (os == null) {
+              try { getContentResolver().delete(uri, null, null); } catch (Throwable ignore) {}
+              return "保存失败：无法写入相册";
+            }
+            os.write(bytes);
+          }
           return "已保存到相册：图片/" + SAVE_SUB;
         }
 
@@ -1506,9 +1514,9 @@ public class MainActivity extends Activity {
         File dir = new File(base, SAVE_SUB);
         if (!dir.exists() && !dir.mkdirs()) return "保存失败：建不了目录";
         File f = new File(dir, fileName);
-        FileOutputStream fo = new FileOutputStream(f);
-        fo.write(bytes);
-        fo.close();
+        try (FileOutputStream fo = new FileOutputStream(f)) {
+          fo.write(bytes);
+        }
         return "已保存：" + f.getAbsolutePath();
       } catch (Exception e) {
         return "保存失败：" + e.getMessage();
@@ -2823,6 +2831,7 @@ public class MainActivity extends Activity {
   private void copyApkToSaveDir(File apk, String name) {
     InputStream in = null;
     OutputStream os = null;
+    Uri created = null;
     try {
       String tree = prefs().getString(K_DIR, "");
       if (tree != null && !tree.isEmpty()) {
@@ -2832,6 +2841,7 @@ public class MainActivity extends Activity {
         Uri file = DocumentsContract.createDocument(getContentResolver(), dir,
             "application/vnd.android.package-archive", name);
         if (file == null) throw new IOException("无法在保存目录创建安装包");
+        created = file;
         os = getContentResolver().openOutputStream(file);
       } else if (Build.VERSION.SDK_INT >= 29) {
         ContentValues cv = new ContentValues();
@@ -2841,6 +2851,7 @@ public class MainActivity extends Activity {
             Environment.DIRECTORY_DOWNLOADS + "/" + SAVE_SUB);
         Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
         if (uri == null) throw new IOException("无法在下载目录创建安装包");
+        created = uri;
         os = getContentResolver().openOutputStream(uri);
       } else {
         File base = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
@@ -2857,6 +2868,10 @@ public class MainActivity extends Activity {
       os.flush();
       Diag.info("Update", "安装包已复制到保存目录: " + name);
     } catch (Throwable e) {
+      /* 建了空文档却打不开输出流时把空条目删掉，别在下载目录留垃圾 */
+      if (created != null) {
+        try { getContentResolver().delete(created, null, null); } catch (Throwable ignore) {}
+      }
       Diag.warn("Update", "安装包放进保存目录失败: " + e.getMessage(), null);
     } finally {
       if (in != null) try { in.close(); } catch (IOException ignore) {}
@@ -2887,13 +2902,13 @@ public class MainActivity extends Activity {
   /* 崩溃记录统一走 Diag，这里只留一个读文本的小工具给索引和诊断用 */
 
   private static String readText(File f) throws IOException {
-    FileInputStream in = new FileInputStream(f);
-    ByteArrayOutputStream bo = new ByteArrayOutputStream();
-    byte[] buf = new byte[8192];
-    int n;
-    while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
-    in.close();
-    return new String(bo.toByteArray(), "UTF-8");
+    try (FileInputStream in = new FileInputStream(f)) {
+      ByteArrayOutputStream bo = new ByteArrayOutputStream();
+      byte[] buf = new byte[8192];
+      int n;
+      while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+      return new String(bo.toByteArray(), "UTF-8");
+    }
   }
 
   /* 文件名只取最后一段并去掉 ..，防止 name 来自 JS 时发生路径遍历 */
@@ -2932,7 +2947,10 @@ public class MainActivity extends Activity {
         Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
         if (uri == null) return "保存失败：系统没有给下载目录写权限";
         os = getContentResolver().openOutputStream(uri);
-        if (os == null) return "保存失败：无法写入下载目录";
+        if (os == null) {
+          try { getContentResolver().delete(uri, null, null); } catch (Throwable ignore) {}
+          return "保存失败：无法写入下载目录";
+        }
         Bridge.streamBase64(dataUrl, os);
         os.flush();
         return "已保存到「" + SAVE_LABEL + "」：" + fileName;
