@@ -340,10 +340,16 @@ public class MainActivity extends Activity {
       @Override
       public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
         /* RenderProcessGoneDetail 只有 didCrash() 与 rendererPriorityAtExit()，
-           没有 exitStatus；以前把优先级当 exitStatus 写进日志，会误导排查 */
-        Diag.error("WebView", "渲染进程退出 didCrash="
+           没有 exitStatus；以前把优先级当 exitStatus 写进日志，会误导排查。
+           didCrash=false 是系统在内存紧张时的正常回收，不该按 ERROR 自动上报
+           开成公开 Issue（#31 就是这么来的）；只有真崩溃才走 ERROR 上报，
+           正常回收降为 WARN，仍落本机诊断日志便于排查。 */
+        boolean crashed = detail != null && detail.didCrash();
+        String goneMsg = "渲染进程退出 didCrash="
             + (detail == null ? "?" : detail.didCrash())
-            + " priority=" + (detail == null ? "?" : detail.rendererPriorityAtExit()), null);
+            + " priority=" + (detail == null ? "?" : detail.rendererPriorityAtExit());
+        if (crashed) Diag.error("WebView", goneMsg, null);
+        else Diag.warn("WebView", goneMsg, null);
         /* 返回 false 会让整个应用跟着退出。这里重建 Activity 换一份全新 WebView，
            设置项存在 SharedPreferences 里不会丢，页面回到首页。节流标记用 static
            时间戳，recreate 造的新实例也能读到；5 秒内不再重建，挡住崩溃循环。 */
