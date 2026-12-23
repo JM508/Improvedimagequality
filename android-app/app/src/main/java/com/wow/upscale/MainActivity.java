@@ -2934,20 +2934,28 @@ public class MainActivity extends Activity {
   /* 写进 SAF 选中的目录；失败返回 null（调用方退回「下载」） */
   private String saveToTree(Uri tree, String fileName, String dataUrl) {
     OutputStream os = null;
+    Uri created = null;
+    boolean ok = false;
     try {
       Uri dir = DocumentsContract.buildDocumentUriUsingTree(tree,
           DocumentsContract.getTreeDocumentId(tree));
       Uri file = DocumentsContract.createDocument(getContentResolver(), dir, "image/png", fileName);
       if (file == null) return null;
+      created = file;
       os = getContentResolver().openOutputStream(file);
       if (os == null) return null;
       Bridge.streamBase64(dataUrl, os);
       os.flush();
+      ok = true;
       return "已保存到「" + treeLabel(tree) + "」：" + fileName;
     } catch (Exception e) {
       return null;
     } finally {
       if (os != null) try { os.close(); } catch (IOException ignore) {}
+      /* 建了文档却没写完时删掉空/半成品，别在用户目录里留垃圾 */
+      if (!ok && created != null) {
+        try { getContentResolver().delete(created, null, null); } catch (Throwable ignore) {}
+      }
     }
   }
 
@@ -2976,6 +2984,8 @@ public class MainActivity extends Activity {
 
   private String save(String dataUrl, String name) {
     OutputStream os = null;
+    Uri created = null;
+    boolean ok = false;
     try {
       int comma = dataUrl == null ? -1 : dataUrl.indexOf(',');
       if (comma < 0) return "图片数据不完整，请重新生成";
@@ -2998,13 +3008,12 @@ public class MainActivity extends Activity {
             Environment.DIRECTORY_DOWNLOADS + "/" + SAVE_SUB);
         Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
         if (uri == null) return "保存失败：系统没有给下载目录写权限";
+        created = uri;
         os = getContentResolver().openOutputStream(uri);
-        if (os == null) {
-          try { getContentResolver().delete(uri, null, null); } catch (Throwable ignore) {}
-          return "保存失败：无法写入下载目录";
-        }
+        if (os == null) return "保存失败：无法写入下载目录";
         Bridge.streamBase64(dataUrl, os);
         os.flush();
+        ok = true;
         return "已保存到「" + SAVE_LABEL + "」：" + fileName;
       }
 
@@ -3016,11 +3025,15 @@ public class MainActivity extends Activity {
       os = new FileOutputStream(f);
       Bridge.streamBase64(dataUrl, os);
       os.flush();
+      ok = true;
       return "已保存：" + f.getAbsolutePath();
     } catch (Exception e) {
       return "保存失败：" + e.getMessage();
     } finally {
       if (os != null) try { os.close(); } catch (IOException ignore) {}
+      if (!ok && created != null) {
+        try { getContentResolver().delete(created, null, null); } catch (Throwable ignore) {}
+      }
     }
   }
 
