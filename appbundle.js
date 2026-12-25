@@ -2079,8 +2079,10 @@ const SETTINGS_JS = `
     try { r = JSON.parse(window.WowNative.clearOldApks() || "{}"); } catch (e) { r = null; }
     var n = r ? Number(r.count) || 0 : 0;
     var b = r ? Number(r.bytes) || 0 : 0;
-    if (n > 0) toast(tr("toast_apk_cleared", { n: n })
-      + (b > 0 ? tr("toast_apk_freed", { m: sizeText(b) }) : ""));
+    toast(n > 0
+      ? tr("toast_apk_cleared", { n: n })
+        + (b > 0 ? tr("toast_apk_freed", { m: sizeText(b) }) : "")
+      : tr("toast_no_apk"));
   }
   function setClean(on) {
     try { window.localStorage.setItem(CLEAN_KEY, on ? "1" : "0"); } catch (e) {}

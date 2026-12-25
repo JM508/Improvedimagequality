@@ -164,6 +164,20 @@ let localized = "";
 try { localized = localizeTools(tools); } catch (e) { fails.push("localizeTools: " + e.message); }
 ok("生成 tools.js 与源逐字节一致", localized === toolsGen);
 
+/* 8. 类别 E：缓存统计与清理口径一致、旧包清理覆盖同版本残留与残包 */
+ok("E1 清缓存与统计口径一致，仅保护待安装/下载中的包",
+  java.includes('pruneUpdateDir(new File(getCacheDir(), "update"))')
+  && java.includes("private boolean isProtectedApk(File f)")
+  && java.includes("downloadingApk != null")
+  && java.includes("activeInstallPath != null"));
+ok("E2 清旧包覆盖同版本残留与不可解析残包",
+  java.includes("return pruneOldApks(true).toString();")
+  && java.includes("if (code == local && !includeSame) continue;")
+  && !java.includes("if (code < 0 || code >= local) continue;"));
+ok("E3 清旧包无残留时给出六语提示",
+  bundle.includes('tr("toast_no_apk")')
+  && langs.every((l) => typeof I18N[l].toast_no_apk === "string"));
+
 /* 8. diag-sync.mjs 纯函数与成功/失败路径 */
 const src = sync.split("main().catch(")[0]
   + "\nexport { main, sigOf, safeFence, safeCell, safeAtom, reportTimeOf, vcOf, buildBody };\n";

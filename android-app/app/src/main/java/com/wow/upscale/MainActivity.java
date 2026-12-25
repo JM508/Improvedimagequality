@@ -205,6 +205,12 @@ public class MainActivity extends Activity {
      只存字段的话回来就断了，表现为「下载完没下文」。 */
   private static final String K_PENDING_APK = "pending_install_apk";
   private File pendingInstall;
+  /* 刚交给系统安装器的包：弹窗期间 FileProvider URI 还要读它，清缓存/清旧包
+     不能删；10 分钟后自动失效，避免用户一直不装时长期占着十几 MB。 */
+  private volatile String activeInstallPath;
+  private volatile long activeInstallMs;
+  /* 下载线程正在写的文件，清缓存时一并保护 */
+  private volatile File downloadingApk;
 
   private WebView web;
   private WebViewAssetLoader loader;
@@ -1878,11 +1884,11 @@ public class MainActivity extends Activity {
       return pruneOldApks().optLong("bytes", 0);
     }
 
-    /* 设置里「清除旧版安装包」用的：只删版本号严格小于当前已装版本的包。
-       同版本或更高版本的包可能还等着装，不能碰（#29）。 */
+    /* 设置里「清除旧版安装包」用的：启动自动清理只删严格旧版与残包，
+       用户主动点开关时连同当前版本的安装残留一起清掉，但仍保护正等着装的那个包（#29）。 */
     @JavascriptInterface
     public String clearOldApks() {
-      return pruneOldApks().toString();
+      return pruneOldApks(true).toString();
     }
 
     /* 页面右侧那行小字要显示还剩多少，返回字节数 */
@@ -2254,6 +2260,7 @@ public class MainActivity extends Activity {
             File dir = new File(getCacheDir(), "update");
             if (!dir.exists() && !dir.mkdirs()) throw new IOException("无法创建下载目录");
             File target = new File(dir, "wow-upscale-v" + expectCode + ".apk");
+            downloadingApk = target;
             /* 上次下好的包还在（安装器被取消、或者中途退出），校验通过就直接装，
                不要再清目录重下十几 MB */
             if (reusableApk(target, sha256, expectCode)) {
@@ -2344,6 +2351,8 @@ public class MainActivity extends Activity {
               Diag.error("Update", "下载或安装失败: " + e.getMessage(), e);
               emit("error", errOf("download", e));
             }
+          } finally {
+            downloadingApk = null;
           }
         }
       }).start();
@@ -2747,10 +2756,28 @@ public class MainActivity extends Activity {
     }
   }
 
+  /* 正在等授权、或刚交给系统安装器的包不能删，否则安装会 ENOENT（#29） */
+  private boolean isProtectedApk(File f) {
+    if (f == null) return true;
+    String path = f.getAbsolutePath();
+    if (pendingInstall != null && path.equals(pendingInstall.getAbsolutePath())) return true;
+    if (downloadingApk != null && path.equals(downloadingApk.getAbsolutePath())) return true;
+    String saved = prefs().getString(K_PENDING_APK, "");
+    if (saved != null && path.equals(saved)) return true;
+    if (activeInstallPath != null && path.equals(activeInstallPath)
+        && System.currentTimeMillis() - activeInstallMs < 10 * 60 * 1000L) return true;
+    return false;
+  }
+
   /* 删掉 cache/update 里已经不用的安装包。
-     只删版本号严格小于当前已装版本的包：同版本包可能是用户正在重试安装
-     （例如系统安装器拒签后重装），删掉会直接导致 ENOENT（#29）。 */
+     启动自动清理（includeSame=false）只删严格旧版和无法解析的残包；
+     用户主动清旧包（includeSame=true）时连当前版本的安装残留也清掉。
+     版本号高于当前已装版本的包、以及正等着安装的包始终保留（#29）。 */
   private JSONObject pruneOldApks() {
+    return pruneOldApks(false);
+  }
+
+  private JSONObject pruneOldApks(boolean includeSame) {
     JSONObject r = new JSONObject();
     int n = 0;
     long bytes = 0;
@@ -2762,8 +2789,10 @@ public class MainActivity extends Activity {
         for (File f : fs) {
           if (!f.isFile()) continue;
           if (!f.getName().toLowerCase().endsWith(".apk")) continue;
+          if (isProtectedApk(f)) continue;
           int code = apkCodeOf(f);
-          if (code < 0 || code >= local) continue;
+          if (code > local) continue;
+          if (code == local && !includeSame) continue;
           long len = f.length();
           if (f.delete()) {
             n++;
@@ -2817,6 +2846,8 @@ public class MainActivity extends Activity {
         startActivity(i);
         return;
       }
+      activeInstallPath = apk.getAbsolutePath();
+      activeInstallMs = System.currentTimeMillis();
       Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", apk);
       Intent i = new Intent(Intent.ACTION_VIEW);
       i.setDataAndType(uri, "application/vnd.android.package-archive");
@@ -2844,8 +2875,20 @@ public class MainActivity extends Activity {
     return n;
   }
 
+  /* cache/update 里只保护当前待安装的那个包，其余旧版包、同版本残留、
+     半截包和临时文件都随清缓存一起删掉，和 cacheSize() 的统计口径对齐 */
+  private void pruneUpdateDir(File dir) {
+    File[] fs = dir == null ? null : dir.listFiles();
+    if (fs == null) return;
+    for (File f : fs) {
+      if (isProtectedApk(f)) continue;
+      deleteTree(f);
+    }
+  }
+
   private void wipeCacheDirs() {
-    /* cache/update 里可能躺着已经下好、还没交给安装器的包，清缓存不能顺手删掉。
+    /* cache/update 里可能躺着已经下好、还没交给安装器的包：只保护那一个，
+       其余照删，避免清完缓存后仍剩十几 MB 让用户以为没清干净。
        cache/ncnn 是正在跑的那一轮的输入/中间/结果文件：子进程写的是已经被 unlink
        的 inode，收尾时 out.png 找不到，这一轮就被判成失败。推理在跑时一并跳过。 */
     if (bridge != null && bridge.ncnnRunning) {
@@ -2853,8 +2896,12 @@ public class MainActivity extends Activity {
     } else {
       deleteChildrenExcept(getCacheDir(), "update");
     }
+    pruneUpdateDir(new File(getCacheDir(), "update"));
     File ext = getExternalCacheDir();
-    if (ext != null) deleteChildrenExcept(ext, "update");
+    if (ext != null) {
+      deleteChildrenExcept(ext, "update");
+      pruneUpdateDir(new File(ext, "update"));
+    }
     File aw = new File(getApplicationInfo().dataDir, "app_webview");
     if (aw.isDirectory()) {
       /* 只动缓存类子目录：Local Storage、IndexedDB 里存着主题设置，不能碰 */
