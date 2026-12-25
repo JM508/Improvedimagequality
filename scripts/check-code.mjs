@@ -214,10 +214,13 @@ for (const m of nativeCode.matchAll(/L10n\.(?:t|toast)\(/g)) {
     i++;
   }
   const hit = args.match(/"([a-z_]+)"/);
-  if (hit && hit[1] in ni18n["zh-CN"]) nRefs.add(hit[1]);
+  /* 不管字典有没有都记下来：只在存在时才加入会让漏配的键悄悄通过 */
+  if (hit) nRefs.add(hit[1]);
 }
 ok("F2 原生代码引用的键全部存在且没有死键",
-  nRefs.size === nKeys.length && [...nRefs].every((k) => k in ni18n["zh-CN"]));
+  [...nRefs].every((k) => k in ni18n["zh-CN"])
+  && nRefs.size === nKeys.length
+  && nKeys.every((k) => nRefs.has(k)));
 ok("F3 原生用户可见文案无硬编码中文",
   !/Toast\.makeText\([^)]*[\u4e00-\u9fa5]/.test(nativeCode)
   && !/return\s+"[^"]*[\u4e00-\u9fa5]/.test(nativeCode)

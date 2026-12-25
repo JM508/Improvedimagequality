@@ -67,7 +67,8 @@ const NATIVE_I18N = {
     err_oom_hint: "内存不足，请把「性能与内存保护」里的分块大小调小或内存保护阈值调低",
     share_diag_title: "分享诊断日志",
     share_diag_subject: "Wow 画质提升 诊断日志",
-    err_http_status: "服务器返回 HTTP {code}"
+    err_http_status: "服务器返回 HTTP {code}",
+    err_redirect_limit: "重定向次数过多"
   },
 
   "zh-TW": {
@@ -131,7 +132,8 @@ const NATIVE_I18N = {
     err_oom_hint: "記憶體不足，請把「效能與記憶體保護」裡的分塊大小調小或記憶體保護閾值調低",
     share_diag_title: "分享診斷日誌",
     share_diag_subject: "Wow 畫質提升 診斷日誌",
-    err_http_status: "伺服器回傳 HTTP {code}"
+    err_http_status: "伺服器回傳 HTTP {code}",
+    err_redirect_limit: "重新導向次數過多"
   },
 
   "en": {
@@ -195,7 +197,8 @@ const NATIVE_I18N = {
     err_oom_hint: "Out of memory. Lower the tile size or memory protection limit in Performance & Memory.",
     share_diag_title: "Share diagnostic log",
     share_diag_subject: "Wow Upscale diagnostic log",
-    err_http_status: "Server returned HTTP {code}"
+    err_http_status: "Server returned HTTP {code}",
+    err_redirect_limit: "Too many redirects"
   },
 
   "ja": {
@@ -259,7 +262,8 @@ const NATIVE_I18N = {
     err_oom_hint: "メモリ不足です。「パフォーマンスとメモリ保護」でタイルサイズまたは保護しきい値を小さくしてください",
     share_diag_title: "診断ログを共有",
     share_diag_subject: "Wow 画質向上 診断ログ",
-    err_http_status: "サーバーが HTTP {code} を返しました"
+    err_http_status: "サーバーが HTTP {code} を返しました",
+    err_redirect_limit: "リダイレクトが多すぎます"
   },
 
   "es": {
@@ -323,7 +327,8 @@ const NATIVE_I18N = {
     err_oom_hint: "Sin memoria. Reduce el tamaño de bloque o el límite de protección de memoria en Rendimiento y memoria.",
     share_diag_title: "Compartir registro de diagnóstico",
     share_diag_subject: "Registro de diagnóstico de Wow Upscale",
-    err_http_status: "El servidor devolvió HTTP {code}"
+    err_http_status: "El servidor devolvió HTTP {code}",
+    err_redirect_limit: "Demasiadas redirecciones"
   },
 
   "hi": {
@@ -387,7 +392,8 @@ const NATIVE_I18N = {
     err_oom_hint: "मेमोरी की कमी है। 'प्रदर्शन और मेमोरी सुरक्षा' में टाइल आकार या मेमोरी सीमा कम करें",
     share_diag_title: "डायग्नॉस्टिक लॉग साझा करें",
     share_diag_subject: "Wow चित्र गुणवत्ता सुधार डायग्नॉस्टिक लॉग",
-    err_http_status: "सर्वर ने HTTP {code} लौटाया"
+    err_http_status: "सर्वर ने HTTP {code} लौटाया",
+    err_redirect_limit: "बहुत अधिक रीडायरेक्ट"
   }
 };
 

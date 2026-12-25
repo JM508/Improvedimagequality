@@ -140,14 +140,19 @@
       d.raf = 0;
     }
   }
+  /* 新一轮开始前清掉上一轮的显示值：上一轮停在 100% 时，若 700ms 收尾定时器
+     还没把环收掉就点了第二次「开始」，新进度都小于 target=100，环会卡在 100%。 */
+  function resetProgress() {
+    if (prog.raf) cancelAnimationFrame(prog.raf);
+    prog.raf = 0; prog.shown = 0; prog.target = 0; prog.t0 = 0; prog.last = 0;
+    lastShownPct = -2;
+    paintProg(0);
+  }
   function progress(pct, show) {
     if (!progWrap) return;
     progWrap.hidden = !show;
     if (!show) {
-      if (prog.raf) cancelAnimationFrame(prog.raf);
-      prog.raf = 0; prog.shown = 0; prog.target = 0; prog.t0 = 0; prog.last = 0;
-      lastShownPct = -2;
-      paintProg(0);
+      resetProgress();
       return;
     }
     pct = Math.max(0, Math.min(100, pct || 0));
@@ -494,6 +499,10 @@
     clearPreview();
     if (outCard) outCard.hidden = true;
     freeBitmap();
+    /* 解码/确认期间先把旧按钮与旧尺寸收掉：新图被内存保护拒绝或解码失败时，
+       不能留着上一张图的「开始」按钮和尺寸文字，看着像还能点 */
+    if (runBtn) runBtn.disabled = true;
+    if (fileInfo) fileInfo.textContent = "";
     state.name = (file.name || "image").replace(/\.[^.]+$/, "");
 
     /* 不再按尺寸拒绝：原图多大就按多大算。超大图会在解码或计算阶段失败，
@@ -617,6 +626,7 @@
     state.busy = true;
     state.cancelled = false;
     setRunning(true);
+    resetProgress();
     progress(0, true);
     progressMode(true);       // 原生进度稀疏，按时间平滑爬升
     setCancelVisible(true);
@@ -632,6 +642,11 @@
         return bitmapToPngDataUrl(input);
       })
       .then(function (dataUrl) {
+        /* 编码输入期间用户已经点了取消：这时 ncnn 还没启动，ncnnCancel 是空操作，
+           必须在这里拦住，否则整轮 GPU 推理照跑，结果却因已取消被丢弃 */
+        if (state.cancelled) {
+          var ce = new Error("cancelled"); ce.cancelled = true; throw ce;
+        }
         tStart = Date.now();
         notify(0);
         busy(true);
@@ -762,6 +777,7 @@
     state.cancelled = false;
     setRunning(true);
     say("准备中…");
+    resetProgress();
     progress(0, true);
     progressMode(false);      // wasm 有真实分块进度，不做时间爬升
     setCancelVisible(true);
@@ -789,10 +805,17 @@
             progress(pct * PRE_PCT, true);
           });
         }).then(function () {
+          /* 下载模型/准备期间点了取消：别再重建 wasm 实例和起推理 */
+          if (state.cancelled) {
+            var ce = new Error("cancelled"); ce.cancelled = true; throw ce;
+          }
           return getUpscaler(model);
         });
       })
       .then(function (up) {
+        if (state.cancelled) {
+          var ce = new Error("cancelled"); ce.cancelled = true; throw ce;
+        }
         tStart = Date.now();
         notify(0);
         busy(true);

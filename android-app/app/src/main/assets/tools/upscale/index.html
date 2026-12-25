@@ -3071,11 +3071,12 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
         cfDone = null;
         prev(false);
       }
-      /* 调用处传的是中文原文，tr 会反查成 key 再按当前语言取词 */
-      document.getElementById("st-cf-title").textContent = tr(title || "");
-      document.getElementById("st-cf-p").textContent = tr(msg || "");
-      document.getElementById("st-cf-ok").textContent = tr(okText || "确定");
-      document.getElementById("st-cf-no").textContent = tr(noText || "取消");
+      /* 调用处已用 tr 取好当前语言的文案，这里直接显示，不能再 tr 一次：
+         再查会把非中文文案当键去字典里找，找不到就变成空串（确认弹窗全空白）。 */
+      document.getElementById("st-cf-title").textContent = title || "";
+      document.getElementById("st-cf-p").textContent = msg || "";
+      document.getElementById("st-cf-ok").textContent = okText || "确定";
+      document.getElementById("st-cf-no").textContent = noText || "取消";
       cfDone = resolve;
       cf.hidden = false;
     });
