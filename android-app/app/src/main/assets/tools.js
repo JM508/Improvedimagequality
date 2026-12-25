@@ -684,6 +684,12 @@
       })
       .then(function (result) {
         out = result;
+        /* 原生结果已算完、fetch 结果 PNG 仍在途时用户点了取消：
+           此时 ncnnCancel 已经来不及拦住这条 Promise，若直接 draw 会把
+           已取消的旧结果画到画布上并报「完成」。统一抛 cancelled 交给 catch 收尾。 */
+        if (state.cancelled) {
+          var ce = new Error("cancelled"); ce.cancelled = true; throw ce;
+        }
         stopTimer();
         busy(false);
         var cw = Math.max(1, Math.round(state.inW * f));
@@ -809,6 +815,11 @@
       })
       .then(function (result) {
         out = result;
+        /* 分块计算收尾与用户点取消几乎同时发生时，up.upscale 的最后一块
+           可能已经 resolve；这里再核一次取消标志，避免把已取消的图画出来 */
+        if (state.cancelled) {
+          var ce = new Error("cancelled"); ce.cancelled = true; throw ce;
+        }
         stopTimer();
         busy(false);
         var f = FACTOR[model];

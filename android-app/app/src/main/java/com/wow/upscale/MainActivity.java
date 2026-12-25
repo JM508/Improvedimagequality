@@ -1268,7 +1268,8 @@ public class MainActivity extends Activity {
         boolean webp = head.indexOf("image/webp") >= 0;
         String mime = webp ? "image/webp" : "image/png";
         String ext = webp ? "webp" : "png";
-        if (dataUrl.length() - comma < 64) return "";
+        /* 与 ncnnStartEx 同档上限：挡住异常超大字符串经 JS 桥顶爆 Java 堆 */
+        if (dataUrl.length() - comma < 64 || dataUrl.length() > 40 * 1024 * 1024) return "";
 
         File dir = histDir();
         String base = "h" + System.currentTimeMillis();
@@ -1548,8 +1549,12 @@ public class MainActivity extends Activity {
         File dir = new File(base, SAVE_SUB);
         if (!dir.exists() && !dir.mkdirs()) return "保存失败：建不了目录";
         File f = new File(dir, fileName);
+        boolean ok = false;
         try (FileOutputStream fo = new FileOutputStream(f)) {
           fo.write(bytes);
+          ok = true;
+        } finally {
+          if (!ok) f.delete();
         }
         return "已保存：" + f.getAbsolutePath();
       } catch (Exception e) {
@@ -2580,7 +2585,12 @@ public class MainActivity extends Activity {
       ByteArrayOutputStream bo = new ByteArrayOutputStream();
       byte[] buf = new byte[8192];
       int n;
-      while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+      long got = 0;
+      while ((n = in.read(buf)) > 0) {
+        got += n;
+        if (got > 2 * 1024 * 1024) throw new IOException("更新清单超过 2 MB 上限");
+        bo.write(buf, 0, n);
+      }
       return new JSONObject(new String(bo.toByteArray(), "UTF-8"));
     } finally {
       if (in != null) try { in.close(); } catch (IOException ignore) {}
@@ -2648,8 +2658,11 @@ public class MainActivity extends Activity {
       long last = 0;
       int n;
       while ((n = in.read(buf)) > 0) {
-        fo.write(buf, 0, n);
         got += n;
+        if (total > 0 && got > total) {
+          throw new IOException("下载字节数超出声明长度（" + got + "/" + total + "）");
+        }
+        fo.write(buf, 0, n);
         long now = System.currentTimeMillis();
         if (now - last > 250) {
           last = now;

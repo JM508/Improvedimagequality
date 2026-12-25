@@ -30,6 +30,7 @@ if (!TOKEN || !REPO || !KEY) {
 async function cloud(path, init = {}) {
   const r = await fetch(API + path, {
     ...init,
+    signal: AbortSignal.timeout(20000),
     /* 云数据面地址固定，不跟随 3xx，避免把 x-wb-webapp-access-key 带到重定向目标 */
     redirect: "error",
     headers: {
@@ -273,8 +274,9 @@ async function main() {
     }
   }
 
-  if (doneIds.length) {
-    await cloud(`/diag_reports?id=in.(${doneIds.join(",")})`, {
+  const ids = doneIds.map((id) => Number(id)).filter(Number.isFinite);
+  if (ids.length) {
+    await cloud(`/diag_reports?id=in.(${ids.join(",")})`, {
       method: "PATCH",
       headers: { "Prefer": "return=minimal" },
       body: JSON.stringify({ synced_at: new Date().toISOString() }),
