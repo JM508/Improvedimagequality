@@ -475,15 +475,19 @@ public final class Diag {
       Uri uri = ctx.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
       if (uri == null) throw new IOException("系统没有给下载目录写权限");
       OutputStream os = null;
+      boolean ok = false;
       try {
         os = ctx.getContentResolver().openOutputStream(uri);
         if (os == null) throw new IOException("无法写入下载目录");
         os.write(bytes);
-      } catch (IOException e) {
-        try { ctx.getContentResolver().delete(uri, null, null); } catch (Throwable ignore) {}
-        throw e;
+        os.flush();
+        ok = true;
       } finally {
         if (os != null) try { os.close(); } catch (IOException ignore) {}
+        /* 先关流再删 pending 空条目，不然文档还被持有会删不掉 */
+        if (!ok) {
+          try { ctx.getContentResolver().delete(uri, null, null); } catch (Throwable ignore) {}
+        }
       }
       cv.clear();
       cv.put(MediaStore.Downloads.IS_PENDING, 0);

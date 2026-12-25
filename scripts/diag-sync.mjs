@@ -49,6 +49,7 @@ async function cloud(path, init = {}) {
 async function gh(method, path, body) {
   const r = await fetch("https://api.github.com" + path, {
     method,
+    signal: AbortSignal.timeout(20000),
     headers: {
       "Accept": "application/vnd.github+json",
       "Authorization": `Bearer ${TOKEN}`,
@@ -214,25 +215,40 @@ async function main() {
             if (c.ok) {
               commented++;
               it.updated_at = new Date().toISOString();
+              doneIds.push(row.id);
+            } else {
+              /* 评论失败不能标记已同步，否则这条上报会永久丢失 */
+              console.warn(`评论 Issue #${it.number} 失败：HTTP ${c.status}`);
             }
           } else {
             skipped++;
+            doneIds.push(row.id);
           }
         } else if (Number(row.vc) > vcOf(it.body)
             && reportTimeOf(row) > Date.parse(it.closed_at || it.created_at || 0)) {
-          await gh("PATCH", `/repos/${REPO}/issues/${it.number}`, { state: "open" });
-          await gh("POST", `/repos/${REPO}/issues/${it.number}/comments`, {
+          const o = await gh("PATCH", `/repos/${REPO}/issues/${it.number}`, { state: "open" });
+          if (!o.ok) {
+            console.warn(`重开 Issue #${it.number} 失败：HTTP ${o.status}`);
+            continue;
+          }
+          const c = await gh("POST", `/repos/${REPO}/issues/${it.number}/comments`, {
             body: `问题再次出现：${safeCell(row.ver, 24)}（vc${safeAtom(row.vc, 8)}）· ${safeCell(row.model, 64)} · ${safeCell(row.created_at || row.ts, 48)}`,
           });
+          if (!c.ok) {
+            /* 议题已重开，不标已同步，下轮补上评论（PATCH 幂等） */
+            console.warn(`重开后评论 Issue #${it.number} 失败：HTTP ${c.status}`);
+            continue;
+          }
           it.state = "open";
           it.updated_at = new Date().toISOString();
           commented++;
+          doneIds.push(row.id);
         } else {
           /* 已关闭议题对应的同版本（或更旧版本）上报：视为已修问题在旧包上的残留，
              只标记已同步，不再重开议题，避免旧版本用户反复把已关闭议题顶开 */
           skipped++;
+          doneIds.push(row.id);
         }
-        doneIds.push(row.id);
         continue;
       }
       if (created >= MAX_NEW_ISSUES) {

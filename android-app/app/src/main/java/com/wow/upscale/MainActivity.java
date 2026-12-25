@@ -310,17 +310,18 @@ public class MainActivity extends Activity {
         if ("data".equalsIgnoreCase(scheme) || "blob".equalsIgnoreCase(scheme)) {
           return loader.shouldInterceptRequest(u);
         }
-        /* 原生推理结果走站内 URL 流式读文件，不再经 Base64 字符串回传 */
-        if (HOST_AUTHORITY.equalsIgnoreCase(u.getHost())
-            && "/__wow_ncnn/result.png".equals(u.getPath())) {
-          return serveNcnnResult();
+        /* 站内资源限定 https + 固定 host，连非 https 的同名 host 也不放行 */
+        if ("https".equalsIgnoreCase(scheme)
+            && HOST_AUTHORITY.equalsIgnoreCase(u.getHost())) {
+          /* 原生推理结果走站内 URL 流式读文件，不再经 Base64 字符串回传 */
+          if ("/__wow_ncnn/result.png".equals(u.getPath())) {
+            return serveNcnnResult();
+          }
+          return loader.shouldInterceptRequest(u);
         }
         /* 非站内子资源直接 403 空响应，与 shouldOverrideUrlLoading 形成双层白名单：
            即使 CSP 未完整执行，页面也无法加载外站脚本、图片或发起外站请求 */
-        if (!HOST_AUTHORITY.equalsIgnoreCase(u.getHost())) {
-          return plain(403, "Forbidden");
-        }
-        return loader.shouldInterceptRequest(u);
+        return plain(403, "Forbidden");
       }
 
       /* 页面只该停在自带的 assets 域。JS 桥是全量注入的，一旦导航到外站，
@@ -329,7 +330,8 @@ public class MainActivity extends Activity {
       public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
         Uri u = (req == null) ? null : req.getUrl();
         if (u == null) return true;
-        if (HOST_AUTHORITY.equalsIgnoreCase(u.getHost())) return false;
+        if ("https".equalsIgnoreCase(u.getScheme())
+            && HOST_AUTHORITY.equalsIgnoreCase(u.getHost())) return false;
         String scheme = u.getScheme();
         if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
           try {
@@ -836,7 +838,8 @@ public class MainActivity extends Activity {
        runNcnn 读到进程结束、或结果封装时会按 ncnnCancelled 返回 error:"cancelled"。 */
     @JavascriptInterface
     public synchronized String ncnnCancel() {
-      if (!ncnnBusy) return "idle";
+      /* 进程还活着时即使 busy 已复位也必须杀掉，避免 onDestroy 漏掉孤儿子进程 */
+      if (!ncnnBusy && ncnnProc == null) return "idle";
       ncnnCancelled = true;
       if (!destroyed) Diag.warn("Infer", "收到取消请求，结束子进程", null);
       /* 结果可能已经封装好、页面还没来取。这里一并改写成取消结果，
@@ -2884,6 +2887,7 @@ public class MainActivity extends Activity {
     InputStream in = null;
     OutputStream os = null;
     Uri created = null;
+    boolean ok = false;
     try {
       String tree = prefs().getString(K_DIR, "");
       if (tree != null && !tree.isEmpty()) {
@@ -2918,16 +2922,17 @@ public class MainActivity extends Activity {
       int n;
       while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
       os.flush();
+      ok = true;
       Diag.info("Update", "安装包已复制到保存目录: " + name);
     } catch (Throwable e) {
-      /* 建了空文档却打不开输出流时把空条目删掉，别在下载目录留垃圾 */
-      if (created != null) {
-        try { getContentResolver().delete(created, null, null); } catch (Throwable ignore) {}
-      }
       Diag.warn("Update", "安装包放进保存目录失败: " + e.getMessage(), null);
     } finally {
       if (in != null) try { in.close(); } catch (IOException ignore) {}
       if (os != null) try { os.close(); } catch (IOException ignore) {}
+      /* 先关输出流再删空/半成品文档，否则 SAF/MediaStore 仍持有句柄会删不掉 */
+      if (!ok && created != null) {
+        try { getContentResolver().delete(created, null, null); } catch (Throwable ignore) {}
+      }
     }
   }
 
