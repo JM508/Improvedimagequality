@@ -65,6 +65,9 @@ const I18N = {
     sup_note: "画质提升完全免费，所有功能都不需要付费。觉得有用、愿意的话，可以扫码支持一下。",
     sup_thanks: "感谢每一份支持",
     sup_save: "保存收款码到相册",
+    thanks_list: "感谢名单",
+    thanks_desc: "感谢每一位支持开发的人。",
+    thanks_empty: "暂时还没有支持者名单，欢迎成为第一位支持者。",
 
     new_version: "发现新版本",
     later: "稍后安装",
@@ -309,6 +312,9 @@ const I18N = {
     sup_note: "畫質提升完全免費，所有功能都不需要付費。覺得有用、願意的話，可以掃碼支持一下。",
     sup_thanks: "感謝每一份支持",
     sup_save: "儲存收款碼到相簿",
+    thanks_list: "感謝名單",
+    thanks_desc: "感謝每一位支持開發的人。",
+    thanks_empty: "暫時還沒有支持者名單，歡迎成為第一位支持者。",
 
     new_version: "發現新版本",
     later: "稍後安裝",
@@ -552,6 +558,9 @@ const I18N = {
     sup_note: "Image Upscaler is completely free — no feature requires payment. If you find it useful, feel free to scan and support it.",
     sup_thanks: "Thanks for every bit of support",
     sup_save: "Save QR code to album",
+    thanks_list: "Supporters",
+    thanks_desc: "Thanks to everyone who supports development.",
+    thanks_empty: "No supporters listed yet — be the first to support.",
 
     new_version: "New version available",
     later: "Later",
@@ -795,6 +804,9 @@ const I18N = {
     sup_note: "画質アップは完全無料で、すべての機能に料金はかかりません。役に立ったら、ぜひスキャンして支援してください。",
     sup_thanks: "すべての支援に感謝します",
     sup_save: "QR コードをアルバムに保存",
+    thanks_list: "感謝リスト",
+    thanks_desc: "開発を支援してくださる皆さまに感謝します。",
+    thanks_empty: "まだ支援者のリストはありません。最初の支援者になりませんか。",
 
     new_version: "新しいバージョンがあります",
     later: "後で",
@@ -1038,6 +1050,9 @@ const I18N = {
     sup_note: "Mejorador de imágenes es completamente gratuito: ninguna función requiere pago. Si te resulta útil, puedes escanear y apoyar el proyecto.",
     sup_thanks: "Gracias por cada gesto de apoyo",
     sup_save: "Guardar código QR en el álbum",
+    thanks_list: "Agradecimientos",
+    thanks_desc: "Gracias a todas las personas que apoyan el desarrollo.",
+    thanks_empty: "Aún no hay una lista de seguidores; sé la primera persona en apoyar.",
 
     new_version: "Hay una nueva versión",
     later: "Después",
@@ -1281,6 +1296,9 @@ const I18N = {
     sup_note: "इमेज़ अपस्केलर पूरी तरह से मुफ़्त है — किसी भी फ़ीचर के लिए भुगतान नहीं चाहिए। अगर यह उपयोगी लगे तो स्कैन करके सहयोग करें।",
     sup_thanks: "हर तरह के सहयोग के लिए धन्यवाद",
     sup_save: "QR कोड एल्बम में सहेजें",
+    thanks_list: "धन्यवाद सूची",
+    thanks_desc: "विकास का समर्थन करने वाले हर व्यक्ति का धन्यवाद।",
+    thanks_empty: "अभी समर्थकों की कोई सूची नहीं है — पहले समर्थक बनें।",
 
     new_version: "नया संस्करण उपलब्ध है",
     later: "बाद में",

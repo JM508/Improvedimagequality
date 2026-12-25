@@ -19,6 +19,13 @@ const { I18N, LANG_ALIAS } = require("./i18n-data.js");
 const { NATIVE_I18N } = require("./native-i18n-data.js");
 const { localizeTools } = require("./localize-tools.js");
 
+/* 支持者/打赏感谢名单：显示在「支持开发」页右上角「感谢名单」里。
+   直接往数组里加人即可，支持两种写法：
+     "昵称"
+     { name: "昵称", note: "一句留言" }
+   留空时页面显示空状态提示。 */
+const SUPPORTERS = [];
+
 const HERE = __dirname;
 /* 应用自包含源码根。构建只读这里，不碰站点仓库 repo/：
    单拿这个应用仓库就能独立生成应用包，不依赖 Hugo、不依赖站点源码 checkout。
@@ -537,8 +544,10 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
 .st-sup-note svg { flex: 0 0 auto; margin-top: 2px; color: var(--accent, #0a84ff); }
 /* ══ 历史记录（设置里的二级页）══ */
 /* 右侧文字按钮（选择 / 清空）需要 auto 列，否则 44px 装不下两个汉字会竖排 */
-#st-hist .st-bar, #st-diag .st-bar { grid-template-columns: 44px 1fr auto; padding-right: 12px; }
-.st-hist-pick {
+#st-hist .st-bar, #st-diag .st-bar, #st-support .st-bar, #st-thanks .st-bar {
+  grid-template-columns: 44px 1fr auto; padding-right: 12px;
+}
+.st-hist-pick, .st-bar-link {
   justify-self: end; min-height: 36px; padding: 0 10px;
   font: inherit; font-size: 14px; color: var(--primary, #4f8cff);
   background: transparent; border: 0; border-radius: 10px; cursor: pointer;
@@ -546,7 +555,7 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
   white-space: nowrap; line-height: 1;
   -webkit-tap-highlight-color: transparent;
 }
-.st-hist-pick:active { background: rgba(127, 127, 127, 0.12); }
+.st-hist-pick:active, .st-bar-link:active { background: rgba(127, 127, 127, 0.12); }
 .tool-hist-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding-top: 8px; }
 .tool-hist-cell {
   position: relative; padding: 0; overflow: hidden; aspect-ratio: 1 / 1;
@@ -628,6 +637,38 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
 }
 .st-sup-save:active { filter: brightness(0.94); }
 .st-sup-save[hidden] { display: none; }
+
+/* ══ 感谢名单（支持开发页右上角入口进入的二级页）══ */
+.st-thanks-desc {
+  margin: 4px 4px 12px;
+  font-size: 13px; line-height: 1.6;
+  color: var(--secondary, #8e8e93);
+}
+.st-thanks-list {
+  list-style: none; margin: 0; padding: 0; overflow: hidden;
+  background: var(--entry, #fff); border-radius: 10px;
+}
+.st-thanks-list[hidden] { display: none; }
+.st-thanks-item {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+  padding: 14px 16px;
+}
+.st-thanks-item + .st-thanks-item { border-top: 1px solid var(--border, #e5e5e7); }
+.st-thanks-name {
+  min-width: 0; font-size: 15px; color: var(--text, #1a1c1f);
+  word-break: break-word;
+}
+.st-thanks-note {
+  flex: 0 1 auto; text-align: right;
+  font-size: 12.5px; line-height: 1.5; color: var(--secondary, #8e8e93);
+  word-break: break-word;
+}
+.st-thanks-empty {
+  margin: 0; padding: 36px 16px; border-radius: 10px;
+  font-size: 13px; line-height: 1.6; text-align: center;
+  color: var(--secondary, #8e8e93); background: var(--entry, #fff);
+}
+.st-thanks-empty[hidden] { display: none; }
 
 @media (max-width: 520px) {
   .st-title { font-size: 18px; }
@@ -1017,6 +1058,7 @@ const SETTINGS_HTML = (aboutList) => `
              aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg>
       </button>
       <h2 class="st-title">支持开发</h2>
+      <button type="button" class="st-bar-link" id="st-go-thanks">感谢名单</button>
     </header>
     <div class="st-body">
       <div class="st-sup-head">
@@ -1058,6 +1100,22 @@ const SETTINGS_HTML = (aboutList) => `
       <p class="st-sup-thanks">感谢每一份支持</p>
 
       <button type="button" class="st-sup-save" id="st-sup-save">保存收款码到相册</button>
+    </div>
+  </section>
+
+  <section class="st-page" id="st-thanks" hidden>
+    <header class="st-bar">
+      <button type="button" class="st-back" id="st-thanks-back" aria-label="返回">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+             aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h2 class="st-title">感谢名单</h2>
+    </header>
+    <div class="st-body">
+      <p class="st-thanks-desc">感谢每一位支持开发的人。</p>
+      <ul class="st-thanks-list" id="st-thanks-list" hidden></ul>
+      <p class="st-thanks-empty" id="st-thanks-empty">暂时还没有支持者名单，欢迎成为第一位支持者。</p>
     </div>
   </section>
 
@@ -1210,6 +1268,8 @@ const BOOTSTRAP_JS = `
 const SETTINGS_JS = `
 (function () {
   "use strict";
+  /* 支持者名单（构建时由 SUPPORTERS 内联；留空则显示空状态） */
+  var THANKS = ${inlineJson(SUPPORTERS)};
   var KEY = "wow.upscale.theme";
   var root = document.documentElement;
   var mq = window.matchMedia("(prefers-color-scheme: dark)");
@@ -1326,6 +1386,7 @@ const SETTINGS_JS = `
   var pageLang = document.getElementById("st-lang");
   var pagePerf = document.getElementById("st-perf");
   var pageSupport = document.getElementById("st-support");
+  var pageThanks = document.getElementById("st-thanks");
   var pageHist = document.getElementById("st-hist");
   var pageDiag = document.getElementById("st-diag");
   var steps = [];
@@ -1336,9 +1397,11 @@ const SETTINGS_JS = `
     pageLang.hidden = name !== "lang";
     pagePerf.hidden = name !== "perf";
     pageSupport.hidden = name !== "support";
+    pageThanks.hidden = name !== "thanks";
     pageHist.hidden = name !== "hist";
     pageDiag.hidden = name !== "diag";
     layer.scrollTop = 0;
+    if (name === "thanks") renderThanks();
     if (name === "lang") renderLang();
     if (name === "hist" && typeof window.__wowHistReload === "function") window.__wowHistReload();
     else if (typeof resetHistPick === "function") resetHistPick();
@@ -1421,6 +1484,12 @@ const SETTINGS_JS = `
   document.getElementById("st-go-support").addEventListener("click", function () {
     push("support");
   });
+  document.getElementById("st-go-thanks").addEventListener("click", function () {
+    push("thanks");
+  });
+  document.getElementById("st-thanks-back").addEventListener("click", function () {
+    if (steps.length > 1) history.back();
+  });
   document.getElementById("st-hist-back").addEventListener("click", function () {
     if (steps.length > 1) history.back();
   });
@@ -1433,6 +1502,42 @@ const SETTINGS_JS = `
   document.getElementById("st-go-diag").addEventListener("click", function () {
     push("diag");
   });
+
+  /* 感谢名单：数据在构建时由 SUPPORTERS 内联，这里只负责渲染与空状态。
+     用 textContent 写名字与留言，不拼 HTML。 */
+  function renderThanks() {
+    var list = document.getElementById("st-thanks-list");
+    var empty = document.getElementById("st-thanks-empty");
+    if (!list) return;
+    while (list.firstChild) list.removeChild(list.firstChild);
+    var shown = 0;
+    for (var i = 0; i < THANKS.length; i++) {
+      var it = THANKS[i];
+      var name = "", note = "";
+      if (typeof it === "string") name = it.trim();
+      else if (it && typeof it === "object") {
+        name = String(it.name == null ? "" : it.name).trim();
+        note = String(it.note == null ? "" : it.note).trim();
+      }
+      if (!name) continue;
+      var li = document.createElement("li");
+      li.className = "st-thanks-item";
+      var n = document.createElement("span");
+      n.className = "st-thanks-name";
+      n.textContent = name;
+      li.appendChild(n);
+      if (note) {
+        var s = document.createElement("span");
+        s.className = "st-thanks-note";
+        s.textContent = note;
+        li.appendChild(s);
+      }
+      list.appendChild(li);
+      shown++;
+    }
+    list.hidden = shown === 0;
+    if (empty) empty.hidden = shown > 0;
+  }
 
   /* 支持开发：收款码随包放在 assets/support 下，安卓侧直接读这份资源写进相册，
      不用页面转 base64。桌面版和网页没有这条通道，退化成浏览器下载。 */

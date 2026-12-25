@@ -226,6 +226,12 @@ ok("F3 原生用户可见文案无硬编码中文",
 ok("F4 构建产出原生语言包并在启动时初始化",
   bundle.includes("l10n_native.json") && bundle.includes("NATIVE_I18N")
   && l10nSrc.includes("js_settings_backup") && java.includes("L10n.init(this)"));
+ok("G1 支持开发页右上角感谢名单入口与六语齐备",
+  bundle.includes('id="st-go-thanks"') && bundle.includes(">" + I18N["zh-CN"].thanks_list + "<")
+  && bundle.includes('id="st-thanks-list"') && bundle.includes("function renderThanks")
+  && bundle.includes("var THANKS = ")
+  && ["thanks_list", "thanks_desc", "thanks_empty"].every((k) =>
+    langs.every((l) => typeof I18N[l][k] === "string" && I18N[l][k].trim().length > 0)));
 
 /* 8. diag-sync.mjs 纯函数与成功/失败路径 */
 const src = sync.split("main().catch(")[0]
