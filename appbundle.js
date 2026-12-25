@@ -2807,9 +2807,11 @@ function inlineJson(obj) {
 
 function buildI18nScript() {
   const rt = fs.readFileSync(path.join(HERE, "i18n-runtime.js"), "utf8");
+  /* 必须用回调形式：replace 的第二个参数是字符串时，$& / $' / $$ 会被
+     当成替换模式展开，字典里一旦出现这些字符就会把内联脚本改坏 */
   return rt
-    .replace("__I18N_DICT__", inlineJson(I18N))
-    .replace("__I18N_ALIAS__", inlineJson(LANG_ALIAS));
+    .replace("__I18N_DICT__", () => inlineJson(I18N))
+    .replace("__I18N_ALIAS__", () => inlineJson(LANG_ALIAS));
 }
 
 function page() {

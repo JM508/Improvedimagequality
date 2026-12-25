@@ -194,6 +194,9 @@ public class MainActivity extends Activity {
      拉取任意地址或明文 http 包 */
   private static final String[] UPDATE_HOSTS = {
       "wow-blog.app.workbuddy.host", "github.com", "objects.githubusercontent.com",
+      /* GitHub 从 2026 年起把 Release 资产 302 到 release-assets.githubusercontent.com，
+         只留旧的 objects 域名会让逐跳白名单把 GitHub 下载线路整条拒掉 */
+      "release-assets.githubusercontent.com",
       "raw.githubusercontent.com", "ghfast.top", "ghproxy.net"
   };
 

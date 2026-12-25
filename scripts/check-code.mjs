@@ -124,10 +124,16 @@ ok("C5 所有 HTTP 请求均设超时",
 has("D1 内联 i18n JSON 转义", "appbundle.js",
   [String.raw`return JSON.stringify(obj).replace(/[<>\u2028\u2029]/g, (c) =>`,
    "inlineJson(I18N)", "inlineJson(LANG_ALIAS)"]);
+ok("D1b 内联字典用回调替换防 $& 展开",
+  /\.replace\("__I18N_DICT__",\s*\(\)\s*=>\s*inlineJson\(I18N\)\)/.test(bundle)
+  && /\.replace\("__I18N_ALIAS__",\s*\(\)\s*=>\s*inlineJson\(LANG_ALIAS\)\)/.test(bundle));
 has("D2 JS 桥事件转义行终止符", "android-app/app/src/main/java/com/wow/upscale/MainActivity.java",
   ['0x2028', '0x2029', '"https".equalsIgnoreCase(scheme)',
    '"https".equalsIgnoreCase(u.getScheme())', "Content-Security-Policy",
    "safeFileName", "HOST_AUTHORITY", "registerSecrets"]);
+ok("D2b 下载白名单覆盖 GitHub Release 302 目标",
+  (java.match(/private static final String\[\] UPDATE_HOSTS = \{[\s\S]*?\};/) || [""])[0]
+    .includes("release-assets.githubusercontent.com"));
 has("D3 议题注入防护与禁 3xx", "scripts/diag-sync.mjs",
   ["safeFence", "safeCell", "safeAtom", 'redirect: "error"']);
 has("D3 诊断时间戳固定 UTC+8", "android-app/app/src/main/java/com/wow/upscale/Diag.java",
