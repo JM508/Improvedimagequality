@@ -215,10 +215,14 @@ public final class Diag {
        解析正则认不出来，条目就从列表里消失了，先洗一遍 */
     String safeTag = tag == null ? "-" : tag.trim().replace(':', '.').replace('\n', ' ').replace('\r', ' ');
     if (safeTag.isEmpty()) safeTag = "-";
+    /* WebView console 与异常消息可能带整段 JSON / 堆栈，单条不截断会突破
+       128 KB 滚动日志上限，并拖慢 entriesJson / flushPending 的整文件解析 */
+    String msg = redact(message == null ? "" : message.trim());
+    if (msg.length() > 8000) msg = msg.substring(0, 8000) + "…(已截断)";
     StringBuilder sb = new StringBuilder(256);
     sb.append(ts).append(" [").append(level).append("] ")
         .append(safeTag).append(": ")
-        .append(redact(message == null ? "" : message.trim()))
+        .append(msg)
         .append('\n');
     if (t != null) {
       StringWriter sw = new StringWriter();
@@ -227,7 +231,9 @@ public final class Diag {
       int n = Math.min(lines.length, 36);
       for (int i = 0; i < n; i++) {
         if (lines[i].trim().isEmpty()) continue;
-        sb.append("  ").append(lines[i]).append('\n');
+        String ln = lines[i];
+        if (ln.length() > 2000) ln = ln.substring(0, 2000) + "…(已截断)";
+        sb.append("  ").append(ln).append('\n');
       }
     }
     byte[] bytes = sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
@@ -248,7 +254,7 @@ public final class Diag {
     }
     if ("ERROR".equals(level) || "CRASH".equals(level)) {
       StringBuilder rb = new StringBuilder();
-      rb.append(redact(message == null ? "" : message.trim()));
+      rb.append(msg);
       if (t != null) {
         StringWriter sw = new StringWriter();
         t.printStackTrace(new PrintWriter(sw));
@@ -491,7 +497,13 @@ public final class Diag {
       }
       cv.clear();
       cv.put(MediaStore.Downloads.IS_PENDING, 0);
-      ctx.getContentResolver().update(uri, cv, null, null);
+      try {
+        ctx.getContentResolver().update(uri, cv, null, null);
+      } catch (Throwable e) {
+        /* 发布失败会把文件留在 IS_PENDING=1 的不可见状态，删掉并如实报错 */
+        try { ctx.getContentResolver().delete(uri, null, null); } catch (Throwable ignore) {}
+        throw new IOException("无法完成下载文件发布：" + e.getMessage());
+      }
       return "已保存到「下载」：" + name;
     }
     File dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);

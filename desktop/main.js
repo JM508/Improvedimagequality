@@ -86,7 +86,11 @@ function startServer() {
           ].join("; ");
         }
         res.writeHead(200, headers);
-        fs.createReadStream(file).pipe(res);
+        fs.createReadStream(file).on("error", () => {
+          /* 文件在读取途中被移走时，别让流的 error 冒泡崩掉 Electron 主进程 */
+          if (!res.headersSent) res.writeHead(500).end("read error");
+          else res.destroy();
+        }).pipe(res);
       });
     });
     server.on("error", reject);

@@ -2515,8 +2515,13 @@ public class MainActivity extends Activity {
       o.put("data", data);
     } catch (Exception ignore) {
     }
-    /* JSON 本身就是合法的 JS 字面量，直接内联，不用再拼引号 */
-    final String js = "window.__wowUpdate&&window.__wowUpdate(" + o + ");";
+    /* JSON 本身就是合法的 JS 字面量，直接内联，不用再拼引号；
+       但 U+2028/U+2029 在旧版 WebView 的 JS 解析里仍是行终止符，
+       更新说明若含这两个字符会让整条 evaluateJavascript 语法错误 */
+    String json = o.toString()
+        .replace(String.valueOf((char) 0x2028), "\\u2028")
+        .replace(String.valueOf((char) 0x2029), "\\u2029");
+    final String js = "window.__wowUpdate&&window.__wowUpdate(" + json + ");";
     runOnUiThread(new Runnable() {
       @Override
       public void run() {
