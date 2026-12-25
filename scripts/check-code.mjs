@@ -100,7 +100,7 @@ has("B1 所有失败路径先关流再删空 URI", "android-app/app/src/main/jav
    "if (!ok) f.delete();"]);
 has("B2 Diag 发布失败清理与先关流", "android-app/app/src/main/java/com/wow/upscale/Diag.java",
   ["if (!ok) {\n          try { ctx.getContentResolver().delete(uri, null, null); }",
-   "无法完成下载文件发布"]);
+   "err_export_publish"]);
 has("B3 历史索引原子写与子进程取消", "android-app/app/src/main/java/com/wow/upscale/MainActivity.java",
   [".index.json.tmp", "if (!ncnnBusy && ncnnProc == null) return \"idle\";",
    "bridge.destroyed = true;", "bridge.ncnnCancel();"]);
@@ -110,7 +110,7 @@ has("C1 桥接输入与历史读取上限", "android-app/app/src/main/java/com/w
   ["dataUrl.length() > 40 * 1024 * 1024", "dataUrl.length() > 40 * 1024 * 1024",
    "f.length() > 64L * 1024 * 1024", "历史索引超过 2 MB 上限", "json.length() > 16 * 1024"]);
 has("C2 更新清单、下载与保存上限", "android-app/app/src/main/java/com/wow/upscale/MainActivity.java",
-  ["更新清单超过 2 MB 上限", "下载字节数超出声明长度", "下载不完整"]);
+  ["err_manifest_too_big", "err_download_overflow", "err_download_incomplete"]);
 has("C3 诊断日志与上报上限", "android-app/app/src/main/java/com/wow/upscale/Diag.java",
   ["msg.length() > 8000", "ln.length() > 2000", "body.length() > 2000", "MAX_FILE_BYTES * 4"]);
 has("C4 前端文件大小与画布面积上限", "_appsrc/tools.js",
@@ -187,6 +187,42 @@ ok("E5 确认弹窗文案全走字典",
   bundle.includes('confirmAsk(tr("diag_clear_title"), tr("diag_clear_msg"), tr("clear_now"), tr("clear_cancel"))')
   && bundle.includes('confirmAsk(tr("hist_clear_title"), tr("hist_clear_msg"), tr("hist_yes"), tr("hist_no"))')
   && !/confirmAsk\("/.test(bundle));
+
+/* 8b. 类别 F：原生层用户可见提示六语 */
+const { NATIVE_I18N: ni18n } = requireUncached(path.join(ROOT, "native-i18n-data.js"));
+const nLangs = Object.keys(ni18n);
+const nKeys = Object.keys(ni18n["zh-CN"]);
+const nPh = (s) => (s.match(/\{[a-z]+\}/g) || []).sort().join(",");
+ok("F1 原生字典六语齐备且键与占位符一致",
+  nLangs.length === 6
+  && langs.every((l) => ni18n[l] && Object.keys(ni18n[l]).length === nKeys.length
+    && nKeys.every((k) => k in ni18n[l]
+      && nPh(ni18n[l][k]) === nPh(ni18n["zh-CN"][k]))));
+const l10nSrc = read("android-app/app/src/main/java/com/wow/upscale/L10n.java");
+const nativeCode = java + "\n" + diag;
+const nRefs = new Set();
+for (const m of nativeCode.matchAll(/L10n\.(?:t|toast)\(/g)) {
+  let i = m.index + m[0].length, d = 1, args = "";
+  while (i < nativeCode.length && d > 0) {
+    const c = nativeCode[i];
+    if (c === "(") d++;
+    if (c === ")") d--;
+    if (d > 0) args += c;
+    i++;
+  }
+  const hit = args.match(/"([a-z_]+)"/);
+  if (hit && hit[1] in ni18n["zh-CN"]) nRefs.add(hit[1]);
+}
+ok("F2 原生代码引用的键全部存在且没有死键",
+  nRefs.size === nKeys.length && [...nRefs].every((k) => k in ni18n["zh-CN"]));
+ok("F3 原生用户可见文案无硬编码中文",
+  !/Toast\.makeText\([^)]*[\u4e00-\u9fa5]/.test(nativeCode)
+  && !/return\s+"[^"]*[\u4e00-\u9fa5]/.test(nativeCode)
+  && !/setContent(?:Title|Text)\([^)]*[\u4e00-\u9fa5]/.test(nativeCode)
+  && !/createChooser\([^)]*[\u4e00-\u9fa5]/.test(nativeCode));
+ok("F4 构建产出原生语言包并在启动时初始化",
+  bundle.includes("l10n_native.json") && bundle.includes("NATIVE_I18N")
+  && l10nSrc.includes("js_settings_backup") && java.includes("L10n.init(this)"));
 
 /* 8. diag-sync.mjs 纯函数与成功/失败路径 */
 const src = sync.split("main().catch(")[0]

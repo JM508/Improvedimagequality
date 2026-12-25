@@ -16,6 +16,7 @@
 const fs = require("fs");
 const path = require("path");
 const { I18N, LANG_ALIAS } = require("./i18n-data.js");
+const { NATIVE_I18N } = require("./native-i18n-data.js");
 const { localizeTools } = require("./localize-tools.js");
 
 const HERE = __dirname;
@@ -2980,6 +2981,10 @@ function main() {
   const up = path.join(OUT, "tools", "upscale");
   fs.mkdirSync(up, { recursive: true });
   fs.writeFileSync(path.join(up, "index.html"), page(), "utf8");
+  /* 原生层 Toast / 保存结果 / 通知 / 更新错误提示的六语字典，跟着应用包一起进 assets。
+     语言代码与别名和前端 i18n-data.js 完全一致，避免原生与页面显示不同语言。 */
+  fs.writeFileSync(path.join(OUT, "l10n_native.json"),
+    JSON.stringify({ alias: LANG_ALIAS, dict: NATIVE_I18N }), "utf8");
 
   /* tools.js 站点版保持中文，应用包里的副本换成多语言 t() 调用。 */
   const toolsSrc = fs.readFileSync(path.join(SRC, "tools.js"), "utf8");

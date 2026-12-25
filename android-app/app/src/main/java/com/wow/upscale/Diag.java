@@ -479,12 +479,12 @@ public final class Diag {
       cv.put(MediaStore.Downloads.MIME_TYPE, "text/plain");
       cv.put(MediaStore.Downloads.IS_PENDING, 1);
       Uri uri = ctx.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
-      if (uri == null) throw new IOException("系统没有给下载目录写权限");
+      if (uri == null) throw new IOException(L10n.t(ctx, "err_export_no_perm"));
       OutputStream os = null;
       boolean ok = false;
       try {
         os = ctx.getContentResolver().openOutputStream(uri);
-        if (os == null) throw new IOException("无法写入下载目录");
+        if (os == null) throw new IOException(L10n.t(ctx, "err_dl_write_fail"));
         os.write(bytes);
         os.flush();
         ok = true;
@@ -502,24 +502,24 @@ public final class Diag {
       } catch (Throwable e) {
         /* 发布失败会把文件留在 IS_PENDING=1 的不可见状态，删掉并如实报错 */
         try { ctx.getContentResolver().delete(uri, null, null); } catch (Throwable ignore) {}
-        throw new IOException("无法完成下载文件发布：" + e.getMessage());
+        throw new IOException(L10n.t(ctx, "err_export_publish", "msg", e.getMessage()));
       }
-      return "已保存到「下载」：" + name;
+      return L10n.t(ctx, "msg_saved_to_download", "name", name);
     }
     File dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
-    if (dir == null) throw new IOException("找不到可写目录");
-    if (!dir.exists() && !dir.mkdirs()) throw new IOException("无法创建下载目录");
+    if (dir == null) throw new IOException(L10n.t(ctx, "err_no_writable_dir"));
+    if (!dir.exists() && !dir.mkdirs()) throw new IOException(L10n.t(ctx, "err_export_mkdir"));
     try (FileOutputStream fo = new FileOutputStream(new File(dir, name))) {
       fo.write(bytes);
     }
-    return "已保存到「下载」：" + name;
+    return L10n.t(ctx, "msg_saved_to_download", "name", name);
   }
 
   /* 分享用：报告写到 cache/shared_logs，经 FileProvider 换成 content://。
      每次先清空目录，避免旧报告越堆越多。 */
   public static Intent shareIntent(Context ctx, String text) throws IOException {
     File dir = new File(ctx.getCacheDir(), "shared_logs");
-    if (!dir.exists() && !dir.mkdirs()) throw new IOException("无法创建分享目录");
+    if (!dir.exists() && !dir.mkdirs()) throw new IOException(L10n.t(ctx, "err_share_mkdir"));
     File[] old = dir.listFiles();
     if (old != null) for (File f : old) f.delete();
     String name = "WowUpscale-diag-"
@@ -532,13 +532,13 @@ public final class Diag {
     Intent send = new Intent(Intent.ACTION_SEND);
     send.setType("text/plain");
     send.putExtra(Intent.EXTRA_STREAM, uri);
-    send.putExtra(Intent.EXTRA_SUBJECT, "Wow 画质提升 诊断日志");
+    send.putExtra(Intent.EXTRA_SUBJECT, L10n.t(ctx, "share_diag_subject"));
     send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
     /* 只给 EXTRA_STREAM 不够：部分接收方（微信等）读的是 ClipData，
        拿不到 uri 就发出去一个空文件 */
     send.setClipData(new android.content.ClipData("diag", new String[]{"text/plain"}, new android.content.ClipData.Item(uri)));
     send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-    Intent chooser = Intent.createChooser(send, "分享诊断日志");
+    Intent chooser = Intent.createChooser(send, L10n.t(ctx, "share_diag_title"));
     chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     return chooser;
   }

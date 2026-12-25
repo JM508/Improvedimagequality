@@ -253,6 +253,7 @@ public class MainActivity extends Activity {
   protected void onCreate(@Nullable Bundle state) {
     super.onCreate(state);
 
+    L10n.init(this);
     /* 云上报密钥与镜像分享码都可能出现在更新链的 URL 里，
        必须在 Diag.install 启动补报线程之前登记，避免旧日志补报时脱敏尚未生效 */
     Diag.registerSecrets(Arrays.asList(BuildConfig.DIAG_KEY, BuildConfig.SHARE_CODE));
@@ -401,14 +402,15 @@ public class MainActivity extends Activity {
         i.setType("image/*");
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         try {
-          startActivityForResult(Intent.createChooser(i, "选择图片"), REQ_PICK);
+          startActivityForResult(Intent.createChooser(i, L10n.t(MainActivity.this, "notif_title")), REQ_PICK);
           return true;
         } catch (Exception e) {
           /* 必须把本次回调交还一个 null，否则 WebView 的文件选择器会一直挂起，
              下次点选图再也不会触发 onShowFileChooser */
           filePathCallback = null;
           try { cb.onReceiveValue(null); } catch (Throwable ignore) {}
-          Toast.makeText(MainActivity.this, "打不开相册：" + e.getMessage(), Toast.LENGTH_LONG).show();
+          L10n.toast(MainActivity.this, Toast.LENGTH_LONG,
+              "toast_picker_fail", "msg", e.getMessage());
           return false;
         }
       }
@@ -468,7 +470,7 @@ public class MainActivity extends Activity {
       int c = id.indexOf(':');
       String vol = c >= 0 ? id.substring(0, c) : id;
       String rel = c >= 0 ? id.substring(c + 1) : "";
-      if (rel.isEmpty()) return "primary".equalsIgnoreCase(vol) ? "内部存储" : vol;
+      if (rel.isEmpty()) return "primary".equalsIgnoreCase(vol) ? L10n.t(MainActivity.this, "dir_internal") : vol;
       String[] seg = rel.split("/");
       seg[0] = cnDir(seg[0]);
       StringBuilder sb = new StringBuilder(seg[0]);
@@ -479,13 +481,13 @@ public class MainActivity extends Activity {
     }
   }
 
-  private static String cnDir(String name) {
-    if ("Download".equalsIgnoreCase(name)) return "下载";
-    if ("Pictures".equalsIgnoreCase(name)) return "图片";
-    if ("DCIM".equalsIgnoreCase(name)) return "相机";
-    if ("Documents".equalsIgnoreCase(name)) return "文档";
-    if ("Movies".equalsIgnoreCase(name)) return "视频";
-    if ("Music".equalsIgnoreCase(name)) return "音乐";
+  private String cnDir(String name) {
+    if ("Download".equalsIgnoreCase(name)) return L10n.t(MainActivity.this, "dir_download");
+    if ("Pictures".equalsIgnoreCase(name)) return L10n.t(MainActivity.this, "dir_pictures");
+    if ("DCIM".equalsIgnoreCase(name)) return L10n.t(MainActivity.this, "dir_camera");
+    if ("Documents".equalsIgnoreCase(name)) return L10n.t(MainActivity.this, "dir_documents");
+    if ("Movies".equalsIgnoreCase(name)) return L10n.t(MainActivity.this, "dir_movies");
+    if ("Music".equalsIgnoreCase(name)) return L10n.t(MainActivity.this, "dir_music");
     return name;
   }
 
@@ -1089,7 +1091,7 @@ public class MainActivity extends Activity {
           o.put("ok", false);
           o.put("error", ncnnCancelled ? "cancelled"
               : (e instanceof OutOfMemoryError
-                  ? "内存不足，请把「性能与内存保护」里的分块大小调小或内存保护阈值调低"
+                  ? L10n.t(MainActivity.this, "err_oom_hint")
                   : (e.getMessage() == null ? "ncnn throw" : e.getMessage())));
           ncnnResultJson = o.toString();
         } catch (Throwable ignore) {
@@ -1432,8 +1434,9 @@ public class MainActivity extends Activity {
       new Thread(new Runnable() {
         @Override
         public void run() {
-          final String msg = save(dataUrl, name);
-          if (msg != null && msg.contains("失败")) {
+          final boolean[] ok = new boolean[1];
+          final String msg = save(dataUrl, name, ok);
+          if (!ok[0]) {
             Diag.error("Save", msg, null);
           } else {
             Diag.info("Save", String.valueOf(msg));
@@ -1487,7 +1490,7 @@ public class MainActivity extends Activity {
         startActivityForResult(i, REQ_DIR);
         return "opened";
       } catch (Exception e) {
-        return "打不开目录选择器：" + e.getMessage();
+        return L10n.t(MainActivity.this, "err_dir_picker_fail", "msg", e.getMessage());
       }
     }
 
@@ -1511,13 +1514,13 @@ public class MainActivity extends Activity {
     public String openUrl(String url) {
       try {
         Uri u = Uri.parse(url == null ? "" : url.trim());
-        if (!"https".equalsIgnoreCase(u.getScheme())) return "只支持 https 链接";
+        if (!"https".equalsIgnoreCase(u.getScheme())) return L10n.t(MainActivity.this, "err_https_only");
         Intent i = new Intent(Intent.ACTION_VIEW, u);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         startActivity(i);
         return "ok";
       } catch (Exception e) {
-        return "打不开浏览器：" + e.getMessage();
+        return L10n.t(MainActivity.this, "err_browser_fail", "msg", e.getMessage());
       }
     }
 
@@ -1545,21 +1548,21 @@ public class MainActivity extends Activity {
           cv.put(MediaStore.Images.Media.RELATIVE_PATH,
               Environment.DIRECTORY_PICTURES + "/" + SAVE_SUB);
           Uri uri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
-          if (uri == null) return "保存失败：系统没有给相册写权限";
+          if (uri == null) return L10n.t(MainActivity.this, "err_qr_no_perm");
           try (OutputStream os = getContentResolver().openOutputStream(uri)) {
             if (os == null) {
               try { getContentResolver().delete(uri, null, null); } catch (Throwable ignore) {}
-              return "保存失败：无法写入相册";
+              return L10n.t(MainActivity.this, "err_qr_write_fail");
             }
             os.write(bytes);
           }
-          return "已保存到相册：图片/" + SAVE_SUB;
+          return L10n.t(MainActivity.this, "msg_qr_saved", "sub", SAVE_SUB);
         }
 
         File base = getExternalFilesDir(Environment.DIRECTORY_PICTURES);
-        if (base == null) return "保存失败：找不到可写目录";
+        if (base == null) return L10n.t(MainActivity.this, "err_no_writable_dir");
         File dir = new File(base, SAVE_SUB);
-        if (!dir.exists() && !dir.mkdirs()) return "保存失败：建不了目录";
+        if (!dir.exists() && !dir.mkdirs()) return L10n.t(MainActivity.this, "err_mkdir_fail");
         File f = new File(dir, fileName);
         boolean ok = false;
         try (FileOutputStream fo = new FileOutputStream(f)) {
@@ -1568,9 +1571,9 @@ public class MainActivity extends Activity {
         } finally {
           if (!ok) f.delete();
         }
-        return "已保存：" + f.getAbsolutePath();
+        return L10n.t(MainActivity.this, "msg_saved_path", "path", f.getAbsolutePath());
       } catch (Exception e) {
-        return "保存失败：" + e.getMessage();
+        return L10n.t(MainActivity.this, "err_save_fail", "msg", e.getMessage());
       } finally {
         try {
           if (in != null) in.close();
@@ -1596,7 +1599,8 @@ public class MainActivity extends Activity {
       /* 两条通知分渠道：进度这条必须安静（每秒刷一次，响了没法用），
          完成那条要能出声、能弹横幅，所以走 HIGH 并把声音和震动显式写上 */
       if (nm.getNotificationChannel(CH_PROGRESS) == null) {
-        NotificationChannel ch = new NotificationChannel(CH_PROGRESS, "增强进度",
+        NotificationChannel ch = new NotificationChannel(CH_PROGRESS,
+            L10n.t(MainActivity.this, "notif_channel_progress"),
             NotificationManager.IMPORTANCE_LOW);
         ch.setShowBadge(false);
         ch.enableVibration(false);
@@ -1604,7 +1608,8 @@ public class MainActivity extends Activity {
         nm.createNotificationChannel(ch);
       }
       if (nm.getNotificationChannel(CH_DONE) == null) {
-        NotificationChannel ch = new NotificationChannel(CH_DONE, "增强完成",
+        NotificationChannel ch = new NotificationChannel(CH_DONE,
+            L10n.t(MainActivity.this, "notif_channel_done"),
             NotificationManager.IMPORTANCE_HIGH);
         ch.setShowBadge(true);
         ch.enableVibration(true);
@@ -1796,14 +1801,17 @@ public class MainActivity extends Activity {
                 ? new Notification.Builder(MainActivity.this, CH_PROGRESS)
                 : new Notification.Builder(MainActivity.this);
             b.setSmallIcon(android.R.drawable.stat_sys_download)
-                .setContentTitle(title == null || title.isEmpty() ? "画质提升" : title)
+                .setContentTitle(title == null || title.isEmpty()
+                    ? L10n.t(MainActivity.this, "notif_title") : title)
                 .setContentIntent(pi)
                 .setOngoing(pct < 100)
                 .setOnlyAlertOnce(true);
             if (pct <= 0) {
-              b.setContentText("正在计算…").setProgress(0, 0, true);
+              b.setContentText(L10n.t(MainActivity.this, "notif_calculating"))
+                  .setProgress(0, 0, true);
             } else {
-              b.setContentText("已完成 " + pct + "%").setProgress(100, pct, false);
+              b.setContentText(L10n.t(MainActivity.this, "notif_pct", "pct", pct))
+                  .setProgress(100, pct, false);
             }
             nm.notify(NID_PROGRESS, b.build());
           } catch (Throwable ignore) {
@@ -1834,8 +1842,8 @@ public class MainActivity extends Activity {
                 ? new Notification.Builder(MainActivity.this, CH_DONE)
                 : new Notification.Builder(MainActivity.this);
             b.setSmallIcon(android.R.drawable.stat_sys_download_done)
-                .setContentTitle("画质提升完成")
-                .setContentText("点击查看结果")
+                .setContentTitle(L10n.t(MainActivity.this, "notif_done_title"))
+                .setContentText(L10n.t(MainActivity.this, "notif_done_text"))
                 .setContentIntent(pi)
                 .setAutoCancel(true)
                 .setOnlyAlertOnce(false)
@@ -2022,11 +2030,11 @@ public class MainActivity extends Activity {
           android.content.ClipboardManager cm = (android.content.ClipboardManager)
               MainActivity.this.getSystemService(CLIPBOARD_SERVICE);
           if (cm == null) {
-            Toast.makeText(MainActivity.this, "当前系统不支持剪贴板", Toast.LENGTH_SHORT).show();
+            L10n.toast(MainActivity.this, Toast.LENGTH_SHORT, "toast_clipboard_unsupported");
             return;
           }
           cm.setPrimaryClip(android.content.ClipData.newPlainText("Wow 诊断日志", text));
-          Toast.makeText(MainActivity.this, "已复制完整诊断报告", Toast.LENGTH_SHORT).show();
+          L10n.toast(MainActivity.this, Toast.LENGTH_SHORT, "toast_diag_copied");
         }
       });
     }
@@ -2041,7 +2049,7 @@ public class MainActivity extends Activity {
             msg = Diag.saveReport(MainActivity.this,
                 Diag.buildReport(MainActivity.this, extra));
           } catch (Throwable e) {
-            msg = "导出失败：" + e.getMessage();
+            msg = L10n.t(MainActivity.this, "err_export_fail", "msg", e.getMessage());
           }
           final String out = msg;
           runOnUiThread(new Runnable() {
@@ -2060,7 +2068,7 @@ public class MainActivity extends Activity {
         startActivity(Diag.shareIntent(MainActivity.this,
             Diag.buildReport(MainActivity.this, extra)));
       } catch (Throwable e) {
-        Toast.makeText(MainActivity.this, "分享失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
+        L10n.toast(MainActivity.this, Toast.LENGTH_LONG, "toast_share_fail", "msg", e.getMessage());
       }
     }
 
@@ -2249,16 +2257,18 @@ public class MainActivity extends Activity {
           try {
             /* 桥参数来自 JS：先校验来源域名与 sha256 格式，再动下载目录 */
             if (url != null && !url.trim().isEmpty() && !allowedHost(resolveUrl(url))) {
-              throw new IOException("下载地址不在允许域名内");
+              throw new IOException(L10n.t(MainActivity.this, "err_bad_download_host"));
             }
             if (ghUrl != null && !ghUrl.trim().isEmpty() && !allowedHost(resolveUrl(ghUrl))) {
-              throw new IOException("GitHub 下载地址不在允许域名内");
+              throw new IOException(L10n.t(MainActivity.this, "err_bad_gh_host"));
             }
             if (sha256 == null || !sha256.matches("(?i)[0-9a-f]{64}")) {
-              throw new IOException("更新清单缺少有效的 sha256");
+              throw new IOException(L10n.t(MainActivity.this, "err_no_sha"));
             }
             File dir = new File(getCacheDir(), "update");
-            if (!dir.exists() && !dir.mkdirs()) throw new IOException("无法创建下载目录");
+            if (!dir.exists() && !dir.mkdirs()) {
+              throw new IOException(L10n.t(MainActivity.this, "err_export_mkdir"));
+            }
             File target = new File(dir, "wow-upscale-v" + expectCode + ".apk");
             downloadingApk = target;
             /* 上次下好的包还在（安装器被取消、或者中途退出），校验通过就直接装，
@@ -2301,25 +2311,26 @@ public class MainActivity extends Activity {
                 if (out.exists() && !out.delete()) Diag.warn("Update", "半截包删除失败", null);
               }
             }
-            if (got < 0) throw (last != null) ? last : new IOException("没有可用的下载地址");
+            if (got < 0) throw (last != null) ? last
+                : new IOException(L10n.t(MainActivity.this, "err_no_sources"));
             String actual = sha256Of(out);
             if (sha256 != null && sha256.length() >= 32
                 && !sha256.equalsIgnoreCase(actual)) {
               out.delete();
-              throw new IOException("安装包校验不通过，已删除");
+              throw new IOException(L10n.t(MainActivity.this, "err_sha_mismatch"));
             }
             /* 落盘的是哪个版本，就绝不让别的版本进安装器 */
             PackageInfo ap = getPackageManager().getPackageArchiveInfo(out.getAbsolutePath(), 0);
             if (ap == null) {
               out.delete();
-              throw new IOException("安装包无法解析，已删除");
+              throw new IOException(L10n.t(MainActivity.this, "err_apk_parse"));
             }
             int apCode = Build.VERSION.SDK_INT >= 28
                 ? (int) ap.getLongVersionCode() : ap.versionCode;
             if (!getPackageName().equals(ap.packageName) || (expectCode > 0 && apCode != expectCode)) {
               out.delete();
-              throw new IOException("下载到的是 v" + ap.versionName + "（" + apCode
-                  + "），不是要装的 v" + expectCode + "，已删除");
+              throw new IOException(L10n.t(MainActivity.this, "err_apk_version",
+                  "v", ap.versionName, "code", apCode, "expect", expectCode));
             }
             /* 校验通过的安装包在保存目录留一份，方便用户自己找到；
                这一步失败只记日志，安装照常走缓存里那份。 */
@@ -2346,7 +2357,7 @@ public class MainActivity extends Activity {
                  给明确提示，不记 ERROR 也不刷自动上报议题（#29） */
               Diag.warn("Update", "安装包已不存在，请重新下载: " + e.getMessage(), null);
               emit("error", errOf("download",
-                  new IOException("安装包已被清理，请重新下载（若系统提示证书被拦截，请换用正式签名包）")));
+                  new IOException(L10n.t(MainActivity.this, "err_apk_cleaned"))));
             } else {
               Diag.error("Update", "下载或安装失败: " + e.getMessage(), e);
               emit("error", errOf("download", e));
@@ -2473,8 +2484,8 @@ public class MainActivity extends Activity {
   /* 测速同样受域名白名单约束，且逐跳校验重定向：
      线路地址来自清单，未校验时会向任意域名发请求并放任自动跳转。 */
   private long[] probeChecked(URL u, int hops) throws IOException {
-    if (hops > 5) throw new IOException("测速重定向次数过多");
-    if (!allowedHost(u)) throw new IOException("测速地址不在允许域名内：" + u);
+    if (hops > 5) throw new IOException(L10n.t("err_redirect_limit"));
+    if (!allowedHost(u)) throw new IOException(L10n.t("err_host_not_allowed", "url", u));
     HttpURLConnection c = (HttpURLConnection) u.openConnection();
     c.setConnectTimeout(PROBE_TIMEOUT_MS);
     c.setReadTimeout(PROBE_TIMEOUT_MS);
@@ -2492,7 +2503,9 @@ public class MainActivity extends Activity {
         if (loc == null) throw new IOException("重定向缺少 Location");
         return probeChecked(new URL(u, loc), hops + 1);
       }
-      if (code != 200 && code != 206) throw new IOException("探测返回 HTTP " + code);
+      if (code != 200 && code != 206) {
+        throw new IOException(L10n.t("err_http_status", "code", code));
+      }
       in = new BufferedInputStream(c.getInputStream(), 32 * 1024);
       byte[] buf = new byte[32 * 1024];
       long got = 0;
@@ -2572,7 +2585,7 @@ public class MainActivity extends Activity {
         Diag.warn("Update", "清单源失败，换下一个: " + u + " -> " + e.getMessage(), null);
       }
     }
-    throw (last != null) ? last : new IOException("没有可用的更新清单源");
+    throw (last != null) ? last : new IOException(L10n.t("err_no_manifest_sources"));
   }
 
   private JSONObject fetchJsonOnce(String url) throws Exception {
@@ -2583,8 +2596,8 @@ public class MainActivity extends Activity {
   /* 清单源同样只允许白名单 https 域名，逐跳校验重定向，
      避免代理源被劫持后把清单请求引到站外 */
   private JSONObject fetchJsonChecked(URL u, int hops) throws Exception {
-    if (hops > 5) throw new IOException("清单重定向次数过多");
-    if (!allowedHost(u)) throw new IOException("清单地址不在允许域名内：" + u);
+    if (hops > 5) throw new IOException(L10n.t("err_redirect_limit"));
+    if (!allowedHost(u)) throw new IOException(L10n.t("err_host_not_allowed", "url", u));
     HttpURLConnection c = (HttpURLConnection) u.openConnection();
     c.setConnectTimeout(MANIFEST_TIMEOUT_MS);
     c.setReadTimeout(MANIFEST_TIMEOUT_MS);
@@ -2600,7 +2613,7 @@ public class MainActivity extends Activity {
         if (loc == null) throw new IOException("重定向缺少 Location");
         return fetchJsonChecked(new URL(u, loc), hops + 1);
       }
-      if (code != 200) throw new IOException("清单返回 HTTP " + code);
+      if (code != 200) throw new IOException(L10n.t("err_http_status", "code", code));
       in = c.getInputStream();
       ByteArrayOutputStream bo = new ByteArrayOutputStream();
       byte[] buf = new byte[8192];
@@ -2608,7 +2621,7 @@ public class MainActivity extends Activity {
       long got = 0;
       while ((n = in.read(buf)) > 0) {
         got += n;
-        if (got > 2 * 1024 * 1024) throw new IOException("更新清单超过 2 MB 上限");
+        if (got > 2 * 1024 * 1024) throw new IOException(L10n.t("err_manifest_too_big"));
         bo.write(buf, 0, n);
       }
       return new JSONObject(new String(bo.toByteArray(), "UTF-8"));
@@ -2620,14 +2633,14 @@ public class MainActivity extends Activity {
 
   /* 相对路径按站点根解析，清单里写 /dl/xxx.apk 即可 */
   private static URL resolveUrl(String rel) throws IOException {
-    if (rel == null || rel.trim().isEmpty()) throw new IOException("清单里没有下载地址");
+    if (rel == null || rel.trim().isEmpty()) throw new IOException(L10n.t("err_manifest_no_url"));
     try {
       return new URL(rel.trim());
     } catch (Exception ignore) {
       try {
         return new URL(new URL(MIRROR_BASE), rel.trim());
       } catch (Exception e) {
-        throw new IOException("下载地址无效");
+        throw new IOException(L10n.t("err_download_url_invalid"));
       }
     }
   }
@@ -2648,8 +2661,8 @@ public class MainActivity extends Activity {
   }
 
   private long downloadChecked(URL u, File out, long expect, int hops) throws IOException {
-    if (hops > 5) throw new IOException("下载重定向次数过多");
-    if (!allowedHost(u)) throw new IOException("下载地址不在允许域名内：" + u);
+    if (hops > 5) throw new IOException(L10n.t("err_redirect_limit"));
+    if (!allowedHost(u)) throw new IOException(L10n.t("err_host_not_allowed", "url", u));
     HttpURLConnection c = (HttpURLConnection) u.openConnection();
     c.setConnectTimeout(NET_TIMEOUT_MS);
     c.setReadTimeout(DOWNLOAD_TIMEOUT_MS);
@@ -2667,7 +2680,7 @@ public class MainActivity extends Activity {
         if (loc == null) throw new IOException("重定向缺少 Location");
         return downloadChecked(new URL(u, loc), out, expect, hops + 1);
       }
-      if (code != 200) throw new IOException("下载返回 HTTP " + code);
+      if (code != 200) throw new IOException(L10n.t("err_http_status", "code", code));
       long total = c.getContentLengthLong();
       if (total <= 0) total = expect;
 
@@ -2680,7 +2693,7 @@ public class MainActivity extends Activity {
       while ((n = in.read(buf)) > 0) {
         got += n;
         if (total > 0 && got > total) {
-          throw new IOException("下载字节数超出声明长度（" + got + "/" + total + "）");
+          throw new IOException(L10n.t("err_download_overflow", "got", got, "total", total));
         }
         fo.write(buf, 0, n);
         long now = System.currentTimeMillis();
@@ -2695,7 +2708,9 @@ public class MainActivity extends Activity {
           emit("progress", d);
         }
       }
-      if (total > 0 && got != total) throw new IOException("下载不完整（" + got + "/" + total + "）");
+      if (total > 0 && got != total) {
+      throw new IOException(L10n.t("err_download_incomplete", "got", got, "total", total));
+    }
       fo.flush();
       /* 立刻落盘：安装器读的是磁盘上的文件，别让缓冲还没写完就交给系统 */
       try { fo.getFD().sync(); } catch (IOException ignore) {}
@@ -2835,7 +2850,8 @@ public class MainActivity extends Activity {
   private void installApk(File apk) {
     try {
       if (apk == null || !apk.isFile() || apk.length() <= 0) {
-        emit("error", errOf("install", new IOException("安装包不存在，请重新下载")));
+        emit("error", errOf("install",
+          new IOException(L10n.t(MainActivity.this, "err_apk_missing"))));
         return;
       }
       if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
@@ -3023,7 +3039,7 @@ public class MainActivity extends Activity {
       Bridge.streamBase64(dataUrl, os);
       os.flush();
       ok = true;
-      return "已保存到「" + treeLabel(tree) + "」：" + fileName;
+      return L10n.t(MainActivity.this, "msg_saved_to_dir", "dir", treeLabel(tree), "name", fileName);
     } catch (Exception e) {
       return null;
     } finally {
@@ -3060,14 +3076,14 @@ public class MainActivity extends Activity {
     return n;
   }
 
-  private String save(String dataUrl, String name) {
+  private String save(String dataUrl, String name, boolean[] okOut) {
     OutputStream os = null;
     Uri created = null;
     File createdFile = null;
     boolean ok = false;
     try {
       int comma = dataUrl == null ? -1 : dataUrl.indexOf(',');
-      if (comma < 0) return "图片数据不完整，请重新生成";
+      if (comma < 0) return L10n.t(MainActivity.this, "err_img_incomplete");
       String fileName = safeFileName(name);
 
       /* 指定过目录就走目录：SAF 建文件，同名由系统自动改名 */
@@ -3086,18 +3102,19 @@ public class MainActivity extends Activity {
         cv.put(MediaStore.MediaColumns.RELATIVE_PATH,
             Environment.DIRECTORY_DOWNLOADS + "/" + SAVE_SUB);
         Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
-        if (uri == null) return "保存失败：系统没有给下载目录写权限";
+        if (uri == null) return L10n.t(MainActivity.this, "err_dl_no_perm");
         created = uri;
         os = getContentResolver().openOutputStream(uri);
-        if (os == null) return "保存失败：无法写入下载目录";
+        if (os == null) return L10n.t(MainActivity.this, "err_dl_write_fail");
         Bridge.streamBase64(dataUrl, os);
         os.flush();
         ok = true;
-        return "已保存到「" + SAVE_LABEL + "」：" + fileName;
+        if (okOut != null) okOut[0] = true;
+        return L10n.t(MainActivity.this, "msg_saved_to_download", "name", fileName);
       }
 
       File base = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
-      if (base == null) return "保存失败：找不到可写目录";
+      if (base == null) return L10n.t(MainActivity.this, "err_no_writable_dir");
       File dir = new File(base, SAVE_SUB);
       if (!dir.exists()) dir.mkdirs();
       File f = new File(dir, fileName);
@@ -3106,9 +3123,10 @@ public class MainActivity extends Activity {
       Bridge.streamBase64(dataUrl, os);
       os.flush();
       ok = true;
-      return "已保存：" + f.getAbsolutePath();
+      if (okOut != null) okOut[0] = true;
+      return L10n.t(MainActivity.this, "msg_saved_path", "path", f.getAbsolutePath());
     } catch (Exception e) {
-      return "保存失败：" + e.getMessage();
+      return L10n.t(MainActivity.this, "err_save_fail", "msg", e.getMessage());
     } finally {
       if (os != null) try { os.close(); } catch (IOException ignore) {}
       if (!ok && created != null) {
@@ -3136,7 +3154,7 @@ public class MainActivity extends Activity {
         if (web != null) {
           web.evaluateJavascript("window.__wowDirChanged&&window.__wowDirChanged()", null);
         }
-        Toast.makeText(this, "保存目录已改为：" + label, Toast.LENGTH_LONG).show();
+        L10n.toast(MainActivity.this, Toast.LENGTH_LONG, "toast_dir_changed", "label", label);
       }
       return;
     }
@@ -3169,7 +3187,7 @@ public class MainActivity extends Activity {
     if (web != null) {
       web.evaluateJavascript("window.__wowNotifChanged&&window.__wowNotifChanged()", null);
     }
-    if (!ok) Toast.makeText(this, "没有通知权限，增强时不会显示进度", Toast.LENGTH_LONG).show();
+    if (!ok) L10n.toast(MainActivity.this, Toast.LENGTH_LONG, "toast_notif_denied");
   }
 
   @Override
@@ -3341,7 +3359,7 @@ public class MainActivity extends Activity {
     if (allowed) {
       installApk(apk);
     } else {
-      emit("error", errOf("install", new IOException("还没有允许安装未知来源应用")));
+      emit("error", errOf("install", new IOException(L10n.t(MainActivity.this, "err_unknown_source"))));
     }
   }
 
