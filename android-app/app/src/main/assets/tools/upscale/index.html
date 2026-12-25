@@ -751,9 +751,13 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
 .st-lang-row { cursor: pointer; }
 .st-lang-tick { flex: 0 0 auto; color: var(--accent, #0a84ff); visibility: hidden; }
 .st-lang-row.is-on .st-lang-tick { visibility: visible; }
+/* 语言页：正文区撑满整页，让 AI 翻译说明贴在页面最下方并水平居中 */
+#st-lang:not([hidden]) { display: flex; flex-direction: column; min-height: 100%; }
+#st-lang .st-body { display: flex; flex-direction: column; flex: 1 1 auto; }
 .st-lang-note {
-  display: flex; align-items: center; gap: 8px;
-  margin: 12px 4px 0; font-size: 12px; line-height: 1.5;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  margin: auto 4px 0; padding-top: 28px;
+  font-size: 12px; line-height: 1.5; text-align: center;
   color: var(--secondary, #8e8e93);
 }
 .st-lang-note[hidden] { display: none; }
