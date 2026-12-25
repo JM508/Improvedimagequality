@@ -1734,7 +1734,13 @@ const SETTINGS_JS = `
      页面只负责把文本铺出来，以及把「复制 / 分享 / 保存」转给原生。 */
   var diagCountEl = document.getElementById("st-diag-count");
   function perfExtra() {
-    try { return window.__wowPerf ? JSON.stringify(window.__wowPerf()) : ""; } catch (e) { return ""; }
+    /* 诊断摘要来自 tools.js 的 __wowPerfDiag；老版 tools.js 用的是 __wowPerf 函数，
+       兼容它，但别把设置对象 __wowPerf 当函数调。 */
+    try {
+      var f = window.__wowPerfDiag
+        || (typeof window.__wowPerf === "function" ? window.__wowPerf : null);
+      return f ? JSON.stringify(f()) : "";
+    } catch (e) { return ""; }
   }
   function canDiag() {
     return !!(window.WowNative && typeof window.WowNative.diagReport === "function");
@@ -1891,7 +1897,7 @@ const SETTINGS_JS = `
   var diagClear = document.getElementById("st-diag-clear");
   if (diagClear) diagClear.addEventListener("click", function () {
     if (!canDiag()) return;
-    confirmAsk("清空诊断日志", "确认清空诊断日志，清空后无法恢复。", "立刻清空", "暂不清空")
+    confirmAsk(tr("diag_clear_title"), tr("diag_clear_msg"), tr("clear_now"), tr("clear_cancel"))
       .then(function (ok) {
         if (!ok) return;
         try { window.WowNative.diagClear(); } catch (e) {}
@@ -2004,6 +2010,31 @@ const SETTINGS_JS = `
     perf.memLimit = parseInt(memSel.value, 10) || 3000; savePerf();
   });
   renderPerf();
+
+  /* 设置行整行可点：点标题或说明也能切换右侧开关、展开下拉，
+     不必精准戳那个小圆钮（点「清除旧版安装包」文字没反应就是这个问题）。 */
+  var ROW_CTRL = [
+    ["st-auto", "st-sw-autoupd"], ["st-clear-apk", "st-sw-autoclean"],
+    ["st-gpu", "st-sw-gpu"], ["st-tiling", "st-sw-tiling"],
+    ["st-mem", "st-sw-mem"], ["st-tile", "st-tile-sel"],
+    ["st-conc", "st-conc-sel"], ["st-mem-limit", "st-mem-sel"]
+  ];
+  for (var ri = 0; ri < ROW_CTRL.length; ri++) {
+    (function (rowId, ctrlId) {
+      var rowEl = document.getElementById(rowId);
+      if (!rowEl) return;
+      rowEl.addEventListener("click", function (e) {
+        if (e.target.closest && e.target.closest("button, select, input, a")) return;
+        var ctrl = document.getElementById(ctrlId);
+        if (!ctrl) return;
+        if (ctrl.tagName === "SELECT") {
+          try { ctrl.focus(); ctrl.click(); } catch (e2) {}
+        } else {
+          ctrl.click();
+        }
+      });
+    })(ROW_CTRL[ri][0], ROW_CTRL[ri][1]);
+  }
 
   /* 检查更新
      安卓版拉站点的 /dl/upscale.json 比 versionCode。查到新版就弹更新弹窗，
@@ -2735,7 +2766,7 @@ const SETTINGS_JS = `
       var ids = [];
       for (var k in picked) if (picked[k]) ids.push(k);
       if (!ids.length) return;
-      confirmAsk("删除历史记录", "确认清除已选历史记录", "是", "否")
+      confirmAsk(tr("hist_clear_title"), tr("hist_clear_msg"), tr("hist_yes"), tr("hist_no"))
         .then(function (ok) {
           if (!ok) return;
           for (var i = 0; i < ids.length; i++) {

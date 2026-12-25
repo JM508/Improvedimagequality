@@ -439,8 +439,10 @@
      所以这里老实保持单线程，把提速寄托在「别让系统把计算冻住」上。 */
   var WORKERS = 1;
 
-  /* 供设置页「导出日志」读取最近一次的真实耗时 */
-  window.__wowPerf = function () {
+  /* 供设置页「导出日志」读取最近一次的真实耗时。
+     注意别占用 window.__wowPerf：设置页用它存性能配置对象，defer 脚本后执行
+     一旦覆盖，GPU 回退、内存保护、tile 与并发数会全部失效（#31）。 */
+  window.__wowPerfDiag = function () {
     return JSON.stringify({
       crossOriginIsolated: !!window.crossOriginIsolated,
       threads: WORKERS,

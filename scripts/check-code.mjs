@@ -177,6 +177,16 @@ ok("E2 清旧包覆盖同版本残留与不可解析残包",
 ok("E3 清旧包无残留时给出六语提示",
   bundle.includes('tr("toast_no_apk")')
   && langs.every((l) => typeof I18N[l].toast_no_apk === "string"));
+ok("E4 性能设置对象不被推理脚本覆盖",
+  tools.includes("window.__wowPerfDiag = function ()")
+  && !/window\.__wowPerf\s*=/.test(tools)
+  && !/window\.__wowPerf\s*=/.test(toolsGen)
+  && bundle.includes("window.__wowPerf = perf;")
+  && bundle.includes("window.__wowPerfDiag"));
+ok("E5 确认弹窗文案全走字典",
+  bundle.includes('confirmAsk(tr("diag_clear_title"), tr("diag_clear_msg"), tr("clear_now"), tr("clear_cancel"))')
+  && bundle.includes('confirmAsk(tr("hist_clear_title"), tr("hist_clear_msg"), tr("hist_yes"), tr("hist_no"))')
+  && !/confirmAsk\("/.test(bundle));
 
 /* 8. diag-sync.mjs 纯函数与成功/失败路径 */
 const src = sync.split("main().catch(")[0]
