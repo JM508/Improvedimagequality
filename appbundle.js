@@ -1094,7 +1094,7 @@ const SETTINGS_HTML = (aboutList) => `
              aria-hidden="true" focusable="false">
           <circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/>
         </svg>
-        <p>画质提升完全免费，所有功能都不需要付费。觉得有用、愿意的话，可以扫码支持一下。</p>
+        <p>觉得有用、愿意的话，可以扫码支持一下。</p>
       </div>
 
       <p class="st-sup-thanks">感谢每一份支持</p>
