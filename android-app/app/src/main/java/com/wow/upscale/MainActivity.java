@@ -1177,21 +1177,24 @@ public class MainActivity extends Activity {
 
     /* 把 data URL 的 base64 部分流式写盘，只用 8KB 缓冲。
        2× 输出 PNG 动辄几十 MB，Base64.decode(String) 会一次分配整张图的
-       byte[]，叠加原 data URL 字符串与 Bitmap 很容易撞上堆上限（#24~#27）。 */
+       byte[]，叠加原 data URL 字符串与 Bitmap 很容易撞上堆上限（#24~#27）。
+       Java 9+ 的 substring 会复制整段 base64（又一份 30~40MB），这里直接
+       从原串下标读，堆里只留调用方传进来的那一份 data URL 字符串。 */
     private static void streamBase64(String dataUrl, OutputStream out) throws IOException {
       int comma = dataUrl == null ? -1 : dataUrl.indexOf(',');
       if (comma < 0) throw new IOException("data URL 格式错误");
-      final String b64 = dataUrl.substring(comma + 1);
+      final String src = dataUrl;
+      final int start = comma + 1, end = src.length();
       InputStream in = java.util.Base64.getMimeDecoder().wrap(new InputStream() {
-        int pos = 0;
+        int pos = start;
         @Override public int read() {
-          if (pos >= b64.length()) return -1;
-          return b64.charAt(pos++) & 0xFF;
+          if (pos >= end) return -1;
+          return src.charAt(pos++) & 0xFF;
         }
         @Override public int read(byte[] b, int off, int len) {
-          if (pos >= b64.length()) return -1;
-          int n = Math.min(len, b64.length() - pos);
-          for (int i = 0; i < n; i++) b[off + i] = (byte) b64.charAt(pos++);
+          if (pos >= end) return -1;
+          int n = Math.min(len, end - pos);
+          for (int i = 0; i < n; i++) b[off + i] = (byte) src.charAt(pos++);
           return n;
         }
       });

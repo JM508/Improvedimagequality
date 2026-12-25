@@ -381,15 +381,19 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.28);
   animation: st-pop 0.18s ease-out;
 }
-/* 底部弹出：贴底、顶部圆角、垫安全区，从屏幕下沿滑上来 */
+/* 底部弹出：贴底、顶部圆角、垫安全区，从屏幕下沿滑上来。
+   高度最多半屏（50vh）；内容放不下时只滚日志区，标题/按钮始终可见。 */
 .st-modal.st-sheet .st-dlg {
   max-width: 560px;
   padding: 10px 20px calc(14px + var(--sab, env(safe-area-inset-bottom, 0px)));
   border-radius: 20px 20px 0 0;
-  max-height: 88vh; overflow-y: auto;
+  max-height: 50vh; overflow-y: auto;
+  display: flex; flex-direction: column;
   box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.24);
   animation: st-up 0.26s cubic-bezier(0.22, 0.8, 0.24, 1);
 }
+.st-modal.st-sheet .st-dlg > * { flex: 0 0 auto; }
+.st-modal.st-sheet .st-dlg > .st-dlg-log { flex: 0 1 auto; min-height: 0; }
 .st-dlg-grab {
   display: block; width: 36px; height: 4px; margin: 0 auto 14px;
   border-radius: 2px; background: var(--secondary, #c7c7cc); opacity: 0.5;
@@ -407,15 +411,14 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
   margin: 0; font-size: 14px; line-height: 1.55;
   color: var(--secondary, #8e8e93); text-align: center;
 }
-/* 更新日志：独立卡片，跟正文分开。长日志给个上限，弹窗不能顶到屏幕顶端。
-   高度按「弹窗再高 1/4、增量全给日志」定：42vh + 17vh = 59vh，
-   真实 2.05 正文能多显示一屏段落，仍留出标题/按钮的位置。 */
+/* 更新日志：独立卡片，跟正文分开。不单独限高，高度由弹窗的 50vh 上限
+   经 flex 收缩后决定，日志自身滚动；标题、大小行和按钮固定在底部。 */
 .st-dlg-log {
   margin: 14px 0 0; padding: 12px 14px; text-align: left;
   background: var(--entry, #f5f5f7);
   border: 1px solid var(--border, #e5e5e7);
   border-radius: 14px;
-  max-height: 59vh; overflow-y: auto;
+  max-height: none; overflow-y: auto;
   -webkit-overflow-scrolling: touch;
 }
 .st-dlg-log-t {
@@ -568,7 +571,7 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
 }
 .st-sup-link:active { background: var(--accent-soft, rgba(10, 132, 255, 0.14)); }
 .st-sup-swipe-hint {
-  display: flex; align-items: center; justify-content: center; gap: 8px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
   margin: 4px 0 0;
   font-size: 12px; line-height: 1.4;
   color: var(--secondary, #8e8e93);

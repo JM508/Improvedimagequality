@@ -1,6 +1,7 @@
 package com.wow.upscale;
 
 import android.app.ActivityManager;
+import android.app.ApplicationExitInfo;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
@@ -74,6 +75,7 @@ public final class Diag {
   private static final String K_CLEAN_APK = "auto_clean_apk";
   private static final String K_REPORT = "auto_report_diag";
   private static final String K_REPORT_TS = "diag_report_ts";
+  private static final String K_EXIT_TS = "diag_exit_seen_ts";
 
   /* 异常自动上报：ERROR / CRASH 落盘后异步写入云服务数据面（国内腾讯云节点，
      实测单条 0.2~0.4 秒），由仓库的 GitHub Actions 定时拉取并开成公开 Issue。
@@ -151,6 +153,147 @@ public final class Diag {
     try {
       REPORTER.execute(() -> flushPending(bootCtx));
     } catch (Throwable ignore) {
+    }
+    /* 放在补报任务排队之后：这一次写入的条目由 reportAsync 自行上报，
+       不会和 flushPending 撞车重复上报 */
+    try {
+      recordExitReasons(bootCtx);
+    } catch (Throwable ignore) {
+    }
+  }
+
+  /* 上一轮进程「静默退出」的补录（Android 11+）：
+     Java 未捕获异常处理器只能记 Java 崩溃。native 层崩溃（Chromium/WebView、
+     GPU/Vulkan 驱动）、ANR 被杀、被系统或第三方清理 SIGKILL、低内存回收，
+     进程都没机会留下任何一行日志，表现就是「突然大退、诊断日志空白」。
+     这些结束原因由系统保存，下次启动从 ActivityManager 读回来补进诊断日志。
+     CRASH_NATIVE / CRASH / ANR / 资源占用过高 走 ERROR（脱敏自动上报），
+     其余（SIGKILL 清理、低内存、用户划掉、系统冻结等）只落本机 WARN。 */
+  public static void recordExitReasons(Context ctx) {
+    if (ctx == null || Build.VERSION.SDK_INT < 30) return;
+    SharedPreferences p = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
+    long seen = p.getLong(K_EXIT_TS, -1L);
+    long now = System.currentTimeMillis();
+    if (seen < 0) {
+      /* 首次启用只记基线不回补旧账：旧版本留下的退出记录会带着当前版本号上报，
+         被误认成「新版本复现」（与 flushPending 的两小时窗口同一个原因） */
+      p.edit().putLong(K_EXIT_TS, now).apply();
+      return;
+    }
+    List<String[]> rows = exitReasons30(ctx);
+    long maxTs = seen;
+    for (String[] r : rows) {
+      long ts;
+      int reason;
+      try {
+        ts = Long.parseLong(r[0]);
+        reason = Integer.parseInt(r[1]);
+      } catch (Throwable ignore) {
+        continue;
+      }
+      if (ts <= seen) continue;
+      if (ts > maxTs) maxTs = ts;
+      boolean bad = reason == 4 /* CRASH */ || reason == 5 /* CRASH_NATIVE */
+          || reason == 6 /* ANR */ || reason == 9 /* EXCESSIVE_RESOURCE_USAGE */;
+      if (bad) error("ExitInfo", r[2], null);
+      else warn("ExitInfo", r[2], null);
+    }
+    if (maxTs > seen) p.edit().putLong(K_EXIT_TS, maxTs).apply();
+  }
+
+  @android.annotation.TargetApi(30)
+  private static List<String[]> exitReasons30(Context ctx) {
+    List<String[]> out = new ArrayList<>();
+    ActivityManager am = (ActivityManager) ctx.getSystemService(Context.ACTIVITY_SERVICE);
+    if (am == null) return out;
+    String pkg = ctx.getPackageName();
+    List<ApplicationExitInfo> list =
+        am.getHistoricalProcessExitReasons(pkg, 0, 16);
+    if (list == null) return out;
+    SimpleDateFormat f = fmt("yyyy-MM-dd HH:mm:ss");
+    for (ApplicationExitInfo ei : list) {
+      if (ei == null) continue;
+      try {
+        long ts = ei.getTimestamp();
+        String pn = ei.getProcessName();
+        /* 只记主进程（本应用没有其它 : 进程，防御性过滤） */
+        if (pn != null && !pn.isEmpty() && !pn.equals(pkg)) continue;
+        int reason = ei.getReason();
+        StringBuilder sb = new StringBuilder(256);
+        sb.append("reason=").append(reason).append('(').append(exitReasonName(reason)).append(')')
+            .append(" at=").append(f.format(new Date(ts)))
+            .append(" status=").append(ei.getStatus())
+            .append(" importance=").append(ei.getImportance());
+        String desc = ei.getDescription();
+        if (desc != null) {
+          desc = desc.replace('\r', ' ').replace('\n', ' ').trim();
+          if (desc.length() > 600) desc = desc.substring(0, 600) + "…";
+          if (!desc.isEmpty()) sb.append(" desc=").append(desc);
+        }
+        String trace = exitTrace(ei, 900);
+        if (!trace.isEmpty()) sb.append(" trace=").append(trace);
+        out.add(new String[]{String.valueOf(ts), String.valueOf(reason), sb.toString()});
+      } catch (Throwable ignore) {
+      }
+    }
+    return out;
+  }
+
+  /* ANR / 崩溃的系统 trace 片段：可能是文本也可能为空，含不可打印字节的直接丢掉 */
+  @android.annotation.TargetApi(30)
+  private static String exitTrace(ApplicationExitInfo ei, int max) {
+    java.io.InputStream in = null;
+    try {
+      in = ei.getTraceInputStream();
+      if (in == null) return "";
+      ByteArrayOutputStream bo = new ByteArrayOutputStream();
+      byte[] buf = new byte[1024];
+      int total = 0, n;
+      while (total < max && (n = in.read(buf, 0, Math.min(buf.length, max - total))) > 0) {
+        bo.write(buf, 0, n);
+        total += n;
+      }
+      String s = new String(bo.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+      int printable = 0;
+      for (int i = 0; i < s.length(); i++) {
+        char c = s.charAt(i);
+        if (c == '\n' || c == '\r' || c == '\t' || (c >= 0x20 && c < 0x7f) || Character.isLetterOrDigit(c)) {
+          printable++;
+        }
+      }
+      if (s.isEmpty() || printable * 10 < s.length() * 7) return "";
+      s = redact(s).replaceAll("\\s+", " ").trim();
+      if (s.length() > max) s = s.substring(0, max) + "…";
+      return s;
+    } catch (Throwable ignore) {
+      return "";
+    } finally {
+      if (in != null) {
+        try { in.close(); } catch (Throwable ignore) {}
+      }
+    }
+  }
+
+  private static String exitReasonName(int reason) {
+    switch (reason) {
+      case 0: return "UNKNOWN";
+      case 1: return "EXIT_SELF";
+      case 2: return "SIGNALED";
+      case 3: return "LOW_MEMORY";
+      case 4: return "CRASH";
+      case 5: return "CRASH_NATIVE";
+      case 6: return "ANR";
+      case 7: return "INITIALIZATION_FAILURE";
+      case 8: return "PERMISSION_CHANGE";
+      case 9: return "EXCESSIVE_RESOURCE_USAGE";
+      case 10: return "USER_REQUESTED";
+      case 11: return "USER_STOPPED";
+      case 12: return "DEPENDENCY_DIED";
+      case 13: return "OTHER";
+      case 14: return "FREEZER";
+      case 15: return "PACKAGE_STATE_CHANGE";
+      case 16: return "PACKAGE_UPDATED";
+      default: return "R" + reason;
     }
   }
 
