@@ -911,7 +911,8 @@
           if (window.__wowHistoryAdd) {
             var hc = canvas, hm = pickModel();
             setTimeout(function () {
-              if (!hc || !hc.width) return;
+              /* 延后一拍期间若又选了新图或起了新一轮，旧结果不许写进历史 */
+              if (seq !== state.drawSeq || !hc || !hc.width) return;
               try {
                 window.__wowHistoryAdd(hc, {
                   model: hm, scale: FACTOR[hm] || 2, name: state.name,

@@ -395,7 +395,10 @@ public class MainActivity extends Activity {
           startActivityForResult(Intent.createChooser(i, "选择图片"), REQ_PICK);
           return true;
         } catch (Exception e) {
+          /* 必须把本次回调交还一个 null，否则 WebView 的文件选择器会一直挂起，
+             下次点选图再也不会触发 onShowFileChooser */
           filePathCallback = null;
+          try { cb.onReceiveValue(null); } catch (Throwable ignore) {}
           Toast.makeText(MainActivity.this, "打不开相册：" + e.getMessage(), Toast.LENGTH_LONG).show();
           return false;
         }

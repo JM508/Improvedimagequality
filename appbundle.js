@@ -2797,11 +2797,19 @@ const SETTINGS_JS = `
 `;
 
 /* 4. 组装页面 */
+/* 内联进 <script> 的 JSON 必须转义 < > 与 U+2028/U+2029：
+   字典哪天加了 </script> 或行终止符，不转义会直接截断脚本、整页白屏。
+   用回调替换而不是字符串替换，避免 JSON 里的 $& 被当成替换模式。 */
+function inlineJson(obj) {
+  return JSON.stringify(obj).replace(/[<>\u2028\u2029]/g, (c) =>
+    "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+}
+
 function buildI18nScript() {
   const rt = fs.readFileSync(path.join(HERE, "i18n-runtime.js"), "utf8");
   return rt
-    .replace("__I18N_DICT__", JSON.stringify(I18N))
-    .replace("__I18N_ALIAS__", JSON.stringify(LANG_ALIAS));
+    .replace("__I18N_DICT__", inlineJson(I18N))
+    .replace("__I18N_ALIAS__", inlineJson(LANG_ALIAS));
 }
 
 function page() {
