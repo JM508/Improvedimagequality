@@ -520,7 +520,9 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
   margin: 0 -16px;
   overflow: hidden;
   touch-action: pan-y;
+  overscroll-behavior-x: contain;
   user-select: none; -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 .st-sup-swipe {
   position: absolute; top: 6px; left: 28px; right: 28px;
@@ -530,6 +532,7 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.06);
   will-change: transform;
   transform-origin: center center;
+  backface-visibility: hidden; -webkit-backface-visibility: hidden;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) .st-sup-swipe {
@@ -682,10 +685,18 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
   margin: 18px 0 0; text-align: center;
   font-size: 13.5px; color: var(--secondary, #8e8e93);
 }
+/* 操作按钮固定在牌堆下面（参考 YunX 支持页的底部主按钮）：
+   随当前卡片切换，一次只显示当前那张卡对应的按钮。 */
+.st-sup-actions {
+  display: flex; flex-direction: column; gap: 10px;
+  margin: 16px 0 calc(var(--sab, env(safe-area-inset-bottom, 0px)) + 18px);
+}
+.st-sup-actions[hidden] { display: none; }
+.st-sup-actions .st-sup-save { margin-top: 0; border-radius: 999px; }
 .st-sup-save {
   display: flex; align-items: center; justify-content: center;
   flex: 0 0 auto;
-  width: 100%; height: 50px; margin-top: auto;
+  width: 100%; height: 50px;
   font: inherit; font-size: 15px; font-weight: 600;
   color: #fff; background: var(--accent, #0a84ff);
   border: 0; border-radius: 12px;
@@ -1139,7 +1150,6 @@ const SETTINGS_HTML = (aboutList) => `
             <img id="st-sup-img" src="../../support/wechat.png" alt="微信收款码" width="216" height="216">
           </div>
           <p class="st-sup-hint">保存到相册后，打开微信「扫一扫」，右上角相册里选这张图即可</p>
-          <button type="button" class="st-sup-save" id="st-sup-save">保存收款码到相册</button>
         </article>
         <article class="st-card st-sup-swipe" id="st-sup-afd-card">
           <p class="st-sup-ct">爱发电捐款</p>
@@ -1147,7 +1157,6 @@ const SETTINGS_HTML = (aboutList) => `
             <img id="st-sup-afd-img" src="../../support/afdian.png" alt="爱发电图标" width="172" height="172">
           </div>
           <button type="button" class="st-sup-link" id="st-sup-afd-link">https://afdian.com/a/wow508</button>
-          <button type="button" class="st-sup-save" id="st-sup-afd-go">前往爱发电支持</button>
         </article>
       </div>
 
@@ -1170,6 +1179,11 @@ const SETTINGS_HTML = (aboutList) => `
       </div>
 
       <p class="st-sup-thanks">感谢每一份支持</p>
+
+      <div class="st-sup-actions" id="st-sup-actions">
+        <button type="button" class="st-sup-save" id="st-sup-save">保存收款码到相册</button>
+        <button type="button" class="st-sup-save" id="st-sup-afd-go" hidden>前往爱发电支持</button>
+      </div>
     </div>
   </section>
 
@@ -1629,106 +1643,181 @@ const SETTINGS_JS = `
   var SUP_PEEK = 42;         /* 底牌露出的横向位移（px） */
   var SUP_TILT = 4;          /* 底牌倾斜角（deg） */
   var SUP_BACK_SCALE = 0.90; /* 底牌静止缩放 */
+  var SUP_EASE = "cubic-bezier(0.22, 0.61, 0.36, 1)";
   var supIdx = 0;            /* 当前在前面的卡片 */
   var supSide = 1;           /* 底牌停在哪侧：+1 右 / -1 左 */
   var supTravel = 0;         /* 行进量（px，带符号）——唯一驱动量 */
-  var supAnim = 0;           /* 松手后动画的 rAF id */
+  var supAnimId = 0;         /* 动画代际：取消/打断后让旧回调失效 */
+  var supAnims = [];         /* 正在跑的 WAAPI 动画 */
+  var supAnimating = false;  /* 松手后动画进行中 */
+  var supPending = null;     /* 进行中的落点：{commit, dir}，用于打断时立即落定 */
   var supDrag = null;        /* 正在拖动的手势 */
   var supW = 0;              /* 牌堆宽度（px） */
   var supDead = [false, false];
   var supDragEndAt = 0;
+  var supActions = document.getElementById("st-sup-actions");
 
+  /* 卡片只用 transform 改写（合成层内完成），不要动布局属性：
+     left/top/width 每帧变会触发布局重排，WebView 上就会一卡一卡。 */
+  function supTf(x, rot, sc) {
+    return "translate3d(" + (Math.round(x * 100) / 100) + "px,0,0) rotate("
+      + (Math.round(rot * 1000) / 1000) + "deg) scale(" + (Math.round(sc * 10000) / 10000) + ")";
+  }
+  function supBackTf(side, k) {
+    return supTf(side * SUP_PEEK * (1 - k), side * SUP_TILT * (1 - k),
+      SUP_BACK_SCALE + (1 - SUP_BACK_SCALE) * k);
+  }
+  /* 操作按钮跟着当前卡片走：微信卡显示保存，爱发电卡显示前往支持 */
+  function supSyncActions() {
+    if (supSave) supSave.hidden = supIdx !== 0 || supDead[0];
+    if (supAfdGo) supAfdGo.hidden = supIdx !== 1 || supDead[1];
+    if (supActions) supActions.hidden = supDead[0] && supDead[1];
+  }
   function supRest() {
     supTravel = 0;
     if (!supDeck || !supCards[0] || !supCards[1]) return;
     supW = supDeck.clientWidth || supW || 1;
     var front = supCards[supIdx], back = supCards[1 - supIdx];
-    front.style.transform = "translate3d(0,0,0) rotate(0deg) scale(1)";
+    front.style.transform = supTf(0, 0, 1);
     front.style.zIndex = "2";
     front.style.pointerEvents = "";
     front.setAttribute("aria-hidden", "false");
-    back.style.transform = "translate3d(" + (supSide * SUP_PEEK) + "px,0,0) rotate("
-      + (supSide * SUP_TILT) + "deg) scale(" + SUP_BACK_SCALE + ")";
+    back.style.transform = supBackTf(supSide, 0);
     back.style.zIndex = "1";
     back.style.pointerEvents = "none";
     back.setAttribute("aria-hidden", "true");
     for (var i = 0; i < supDots.length; i++) supDots[i].classList.toggle("is-on", i === supIdx);
+    supSyncActions();
   }
 
-  /* 把带符号的行进量画成两张牌的位置。t 从 0 到 2W-P：
-     0..W 顶牌跟手滑出；W 之后它从屏幕外另一侧绕回，落到后位（2W-P）。
-     底牌同步从露出位放大到居中。t 到 2W-P 时状态正好等于「换牌后 travel=0」。 */
+  function supCancelAnims() {
+    for (var i = 0; i < supAnims.length; i++) {
+      try { supAnims[i].cancel(); } catch (e) {}
+    }
+    supAnims = [];
+  }
+  function supStopAnim() {
+    supAnimId++;
+    supCancelAnims();
+    supAnimating = false;
+    supPending = null;
+  }
+  function supAnimate(el, frames, opts) {
+    if (!el || typeof el.animate !== "function") return null;
+    var a = el.animate(frames, opts);
+    supAnims.push(a);
+    return a;
+  }
+  /* 动画还在跑时用户又按住了卡片：直接落到当前动画的终点再开始跟手 */
+  function supSettleNow() {
+    if (!supAnimating) return;
+    var p = supPending;
+    supStopAnim();
+    if (p && p.commit) {
+      supIdx = 1 - supIdx;
+      supSide = -p.dir;
+    }
+    supRest();
+  }
+
+  /* 拖动中：手到哪卡到哪，t 被夹在牌宽以内（不超过滑出屏幕那一点）。
+     松手后的绕回由 WAAPI 在合成线程完成，不再每帧跑 JS。 */
   function supApply(travel) {
     if (!supCards[0] || !supCards[1]) return;
     if (travel === 0) { supRest(); return; }
     var front = supCards[supIdx], back = supCards[1 - supIdx];
-    var t = Math.abs(travel);
+    var W = supW || supDeck.clientWidth || 1;
+    var t = Math.min(Math.abs(travel), W);
     var dir = travel < 0 ? -1 : 1;
+    var k = Math.min(1, t / Math.max(1, 2 * W - SUP_PEEK));
+    front.style.transform = supTf(dir * t, dir * SUP_TILT * (t / W), 1);
+    back.style.transform = supBackTf(supSide, k);
+  }
+
+  /* 没到阈值：松手回弹到静止态 */
+  function supCancel() {
+    var front = supCards[supIdx], back = supCards[1 - supIdx];
+    if (!front || !back) return;
     var W = supW || supDeck.clientWidth || 1;
-    var total = 2 * W - SUP_PEEK;
-    if (t > total) t = total;
-    var k = t / total;
-    /* 顶牌：先滑出（0..W），再从另一侧绕回（W..total） */
-    var x1, rot1, sc1;
-    if (t <= W) {
-      x1 = dir * t;
-      rot1 = dir * SUP_TILT * (t / W);
-      sc1 = 1;
-    } else {
-      var p = (t - W) / (total - W);
-      x1 = dir * (t - 2 * W);
-      rot1 = dir * SUP_TILT * (1 - 2 * p);
-      sc1 = 1 + (SUP_BACK_SCALE - 1) * p;
-    }
-    /* 底牌：从露出位前移到居中 */
-    var x2 = supSide * SUP_PEEK * (1 - k);
-    var rot2 = supSide * SUP_TILT * (1 - k);
-    var sc2 = SUP_BACK_SCALE + (1 - SUP_BACK_SCALE) * k;
-    front.style.transform = "translate3d(" + x1 + "px,0,0) rotate(" + rot1 + "deg) scale(" + sc1 + ")";
-    back.style.transform = "translate3d(" + x2 + "px,0,0) rotate(" + rot2 + "deg) scale(" + sc2 + ")";
-    /* 顶牌完全滑出屏幕后再交换层序，避免两张牌互相盖 */
-    var swapped = t >= W;
-    front.style.zIndex = swapped ? "1" : "2";
-    back.style.zIndex = swapped ? "2" : "1";
-    front.style.pointerEvents = "none";
-    back.style.pointerEvents = "none";
+    var t0 = Math.min(Math.abs(supTravel), W);
+    var dir = supTravel < 0 ? -1 : 1;
+    var k0 = Math.min(1, t0 / Math.max(1, 2 * W - SUP_PEEK));
+    var fromFront = supTf(dir * t0, dir * SUP_TILT * (t0 / W), 1);
+    var fromBack = supBackTf(supSide, k0);
+    var ms = Math.max(160, Math.min(260, 160 + t0 / W * 100));
+    supTravel = 0;
+    supStopAnim();
+    if (typeof front.animate !== "function") { supRest(); return; }
+    supAnimating = true;
+    supPending = { commit: false, dir: 0 };
+    var token = supAnimId;
+    var a1 = supAnimate(front, [{ transform: fromFront }, { transform: supTf(0, 0, 1) }],
+      { duration: ms, easing: SUP_EASE, fill: "both" });
+    var a2 = supAnimate(back, [{ transform: fromBack }, { transform: supBackTf(supSide, 0) }],
+      { duration: ms, easing: SUP_EASE, fill: "both" });
+    Promise.all([a1.finished, a2.finished]).then(function () {
+      if (token !== supAnimId) return;
+      supCancelAnims();
+      supAnimating = false;
+      supPending = null;
+      supRest();
+    }).catch(function () {});
   }
 
-  function supMoveTo(target, ms, done) {
-    if (supAnim) cancelAnimationFrame(supAnim);
-    var from = supTravel;
-    var start = 0;
-    function step(ts) {
-      if (!start) start = ts;
-      var p = Math.min(1, (ts - start) / ms);
-      var e = 1 - Math.pow(1 - p, 3);
-      supTravel = from + (target - from) * e;
-      supApply(supTravel);
-      if (p < 1) {
-        supAnim = requestAnimationFrame(step);
-      } else {
-        supAnim = 0;
-        supTravel = target;
-        if (done) done();
-      }
-    }
-    supAnim = requestAnimationFrame(step);
-  }
-
+  /* 到达阈值：顶牌滑出屏幕 → 从另一侧绕回落位，底牌同时前移到中间。
+     两段 transform 动画交给合成线程，主线程只负责最后翻牌。 */
   function supCommit(dir) {
+    var front = supCards[supIdx], back = supCards[1 - supIdx];
+    if (!front || !back) return;
     var W = supW || supDeck.clientWidth || 1;
     var total = 2 * W - SUP_PEEK;
-    var t = Math.abs(supTravel);
-    var ms = Math.max(180, Math.min(420, 200 + (total - t) / W * 120));
-    supMoveTo(dir * total, ms, function () {
+    var t0 = Math.min(Math.abs(supTravel), W);
+    var k0 = Math.min(1, t0 / Math.max(1, total));
+    var fromFront = supTf(dir * t0, dir * SUP_TILT * (t0 / W), 1);
+    var fromBack = supBackTf(supSide, k0);
+    var exitFront = supTf(dir * W, dir * SUP_TILT, 1);
+    var wrapFront = supTf(-dir * W, dir * SUP_TILT, 1);
+    var endFront = supTf(-dir * SUP_PEEK, -dir * SUP_TILT, SUP_BACK_SCALE);
+    var endBack = supTf(0, 0, 1);
+    supTravel = 0;
+    supStopAnim();
+    if (typeof front.animate !== "function") {
       supIdx = 1 - supIdx;
       supSide = -dir;
       supRest();
-    });
-  }
-
-  function supCancel() {
-    supMoveTo(0, 200, function () { supRest(); });
+      return;
+    }
+    supAnimating = true;
+    supPending = { commit: true, dir: dir };
+    var token = supAnimId;
+    var rest = Math.max(1, total - t0);
+    var outFrac = Math.max(0.08, Math.min(0.92, (W - t0) / rest));
+    var totalMs = Math.max(240, Math.min(520, 260 + rest / W * 120));
+    var outMs = Math.max(60, totalMs * outFrac);
+    var inMs = Math.max(120, totalMs - outMs);
+    supAnimate(back, [{ transform: fromBack }, { transform: endBack }],
+      { duration: totalMs, easing: SUP_EASE, fill: "both" });
+    var outAnim = supAnimate(front, [{ transform: fromFront }, { transform: exitFront }],
+      { duration: outMs, easing: SUP_EASE, fill: "both" });
+    outAnim.finished.then(function () {
+      if (token !== supAnimId) return;
+      try { outAnim.cancel(); } catch (e) {}
+      /* 牌已完全出画：这一刻换层序并从对侧屏幕外接着绕回，不会看到瞬移 */
+      front.style.zIndex = "1";
+      back.style.zIndex = "2";
+      front.style.transform = wrapFront;
+      var inAnim = supAnimate(front, [{ transform: wrapFront }, { transform: endFront }],
+        { duration: inMs, easing: SUP_EASE, fill: "both" });
+      return inAnim.finished;
+    }).then(function () {
+      if (token !== supAnimId) return;
+      supCancelAnims();
+      supIdx = 1 - supIdx;
+      supSide = -dir;
+      supAnimating = false;
+      supPending = null;
+      supRest();
+    }).catch(function () {});
   }
 
   /* 两张卡的图片都按固定尺寸排版；缺图时只藏起缺的那张，两张都缺才显示空状态 */
@@ -1741,7 +1830,10 @@ const SETTINGS_JS = `
     }
     if (supEmpty) supEmpty.hidden = alive > 0;
     if (supHint) supHint.hidden = alive < 2;
-    if (!alive) return;
+    if (!alive) {
+      if (supActions) supActions.hidden = true;
+      return;
+    }
     if (supDead[supIdx]) supIdx = supDead[0] ? 1 : 0;
     supLayout();
   }
@@ -1759,7 +1851,7 @@ const SETTINGS_JS = `
     if (!h) return;
     for (var k = 0; k < 2; k++) if (!supDead[k]) supCards[k].style.minHeight = h + "px";
     supDeck.style.height = (h + 16) + "px";
-    if (!supDrag && !supAnim) supRest();
+    if (!supDrag && !supAnimating) supRest();
   }
 
   function supOnShow() {
@@ -1815,13 +1907,13 @@ const SETTINGS_JS = `
 
   if (supDeck) {
     supDeck.addEventListener("pointerdown", function (e) {
-      if (supAnim) return;
       if (e.pointerType === "mouse" && e.button !== 0) return;
+      /* 正在回弹/绕回时按住：先落到动画终点，手指不许落空 */
+      if (supAnimating) supSettleNow();
       supW = supDeck.clientWidth || supW || 1;
       supDrag = {
         id: e.pointerId, x0: e.clientX, y0: e.clientY,
-        dx: 0, vx: 0, lastX: e.clientX, lastT: Date.now(),
-        moved: false
+        dx: 0, vx: 0, samples: [], moved: false
       };
     });
     window.addEventListener("pointermove", function (e) {
@@ -1834,14 +1926,15 @@ const SETTINGS_JS = `
         /* 纵向滑动是在滚页面，不抢手势 */
         if (Math.abs(dy) > Math.abs(dx)) { supDrag = null; return; }
         d.moved = true;
+        d.samples = [{ x: e.clientX, t: Date.now() }];
       }
+      /* 用最近 90ms 的采样算手速，比逐次指数平滑更准，松手甩动方向不飘 */
       var now = Date.now();
-      var dt = now - d.lastT;
-      if (dt > 0) {
-        var v = (e.clientX - d.lastX) / dt;
-        d.vx = d.vx * 0.4 + v * 0.6;
-        d.lastX = e.clientX;
-        d.lastT = now;
+      d.samples.push({ x: e.clientX, t: now });
+      while (d.samples.length > 8 || (d.samples.length > 1 && now - d.samples[0].t > 90)) d.samples.shift();
+      if (d.samples.length > 1) {
+        var s0 = d.samples[0], dt = now - s0.t;
+        if (dt > 4) d.vx = (e.clientX - s0.x) / dt;
       }
       d.dx = dx;
       var W = supW || 1;
@@ -1878,7 +1971,7 @@ const SETTINGS_JS = `
     }, true);
     window.addEventListener("resize", function () {
       if (!supDeck || !pageSupport || pageSupport.hidden) return;
-      if (supDrag || supAnim) return;
+      if (supDrag || supAnimating) return;
       supLayout();
     });
   }
