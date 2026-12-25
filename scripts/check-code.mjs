@@ -77,6 +77,9 @@ const called = new Set([
 const missing = [...called].filter((k) => !iface.has(k));
 ok(`JS 桥 ${iface.size} 声明 / ${called.size} 调用零缺失`, missing.length === 0);
 if (missing.length) console.error("  缺失:", missing.join(", "));
+const unused = [...iface].filter((k) => !called.has(k));
+ok("Java 桥声明全部被前端实际调用（无预留死方法）", unused.length === 0);
+if (unused.length) console.error("  未调用:", unused.join(", "));
 
 /* 3. 类别 A：异步回调代际 */
 has("A1 选图序号防旧图覆盖", "_appsrc/tools.js",

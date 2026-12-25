@@ -1412,24 +1412,6 @@ public class MainActivity extends Activity {
     }
 
     @JavascriptInterface
-    public int historyClear() {
-      try {
-        org.json.JSONArray a = histIndex();
-        int n = a.length();
-        for (int i = 0; i < n; i++) {
-          JSONObject o = a.optJSONObject(i);
-          if (o != null) histDropFiles(o.optString("id", ""));
-        }
-        histWrite(new org.json.JSONArray());
-        File[] fs = histDir().listFiles();
-        if (fs != null) for (File f : fs) if (!"index.json".equals(f.getName())) f.delete();
-        return n;
-      } catch (Throwable e) {
-        return 0;
-      }
-    }
-
-    @JavascriptInterface
     public void saveDataUrl(final String dataUrl, final String name) {
       new Thread(new Runnable() {
         @Override
@@ -1897,22 +1879,6 @@ public class MainActivity extends Activity {
     @JavascriptInterface
     public String clearOldApks() {
       return pruneOldApks(true).toString();
-    }
-
-    /* 页面右侧那行小字要显示还剩多少，返回字节数 */
-    @JavascriptInterface
-    public long apkLeftover() {
-      long n = 0;
-      File dir = new File(getCacheDir(), "update");
-      File[] fs = dir.listFiles();
-      if (fs == null) return 0;
-      int local = localVersionCode();
-      for (File f : fs) {
-        if (!f.isFile()) continue;
-        if (!f.getName().toLowerCase().endsWith(".apk")) continue;
-        if (apkCodeOf(f) <= local) n += f.length();
-      }
-      return n;
     }
 
     /* 系统当前是不是深色。页面的「跟随系统」必须问这里，不能靠
