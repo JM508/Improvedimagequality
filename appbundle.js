@@ -509,20 +509,71 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
 .st-sup-t { font-size: 17px; font-weight: 600; }
 .st-sup-s { font-size: 12.5px; line-height: 1.4; color: rgba(255, 255, 255, 0.86); }
 
-.st-sup-card { padding: 20px 18px 18px; text-align: center; }
+/* 支持开发页卡片：参考 YunX 的堆叠轮播。当前卡片居中，另一张缩小、
+   轻微倾斜并从一侧露出；左右滑一下循环换牌。 */
+.st-sup-deck {
+  position: relative;
+  margin: 0 -16px;
+  overflow: hidden;
+  touch-action: pan-y;
+  user-select: none; -webkit-user-select: none;
+}
+.st-sup-swipe {
+  position: absolute; top: 6px; left: 28px; right: 28px;
+  display: flex; flex-direction: column; align-items: center;
+  padding: 20px 18px 18px; text-align: center;
+  border-radius: 18px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.06);
+  will-change: transform;
+  transform-origin: center center;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .st-sup-swipe {
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3);
+  }
+}
+:root[data-theme="dark"] .st-sup-swipe {
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+.st-sup-swipe[hidden] { display: none; }
 .st-sup-ct { margin: 0 0 14px; font-size: 15px; font-weight: 600; }
 /* 码图下面垫一块白：图若是透明底，深色模式里也得能扫 */
 .st-sup-qr {
   display: flex; align-items: center; justify-content: center;
+  flex: 0 0 auto;
   width: 236px; height: 236px; margin: 0 auto;
   background: #fff; border-radius: 14px;
 }
 .st-sup-qr img { display: block; width: 216px; height: 216px; object-fit: contain; }
+.st-sup-qr.is-afdian img { width: 172px; height: 172px; border-radius: 36px; }
 .st-sup-hint {
-  margin: 14px 0 0;
+  margin: 14px 0 16px;
   font-size: 12.5px; line-height: 1.55;
   color: var(--secondary, #8e8e93);
 }
+.st-sup-link {
+  display: inline-block; margin: 10px 0 14px; padding: 4px 8px;
+  font: inherit; font-size: 13px; line-height: 1.45;
+  color: var(--accent, #0a84ff); background: transparent; border: 0;
+  border-radius: 8px; text-decoration: underline; text-underline-offset: 2px;
+  word-break: break-all; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.st-sup-link:active { background: var(--accent-soft, rgba(10, 132, 255, 0.14)); }
+.st-sup-swipe-hint {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  margin: 4px 0 0;
+  font-size: 12px; line-height: 1.4;
+  color: var(--secondary, #8e8e93);
+}
+.st-sup-swipe-hint[hidden] { display: none; }
+.st-sup-dots { display: inline-flex; align-items: center; gap: 5px; }
+.st-sup-dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--border, #d1d5db);
+  transition: width 0.2s ease, background-color 0.2s ease;
+}
+.st-sup-dot.is-on { width: 16px; border-radius: 999px; background: var(--accent, #0a84ff); }
 .st-sup-empty {
   margin-top: 14px; padding: 24px 18px;
   font-size: 13px; line-height: 1.6; text-align: center;
@@ -629,7 +680,8 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
 }
 .st-sup-save {
   display: flex; align-items: center; justify-content: center;
-  width: 100%; height: 50px; margin-top: 18px;
+  flex: 0 0 auto;
+  width: 100%; height: 50px; margin-top: auto;
   font: inherit; font-size: 15px; font-weight: 600;
   color: #fff; background: var(--accent, #0a84ff);
   border: 0; border-radius: 12px;
@@ -1072,16 +1124,32 @@ const SETTINGS_HTML = (aboutList) => `
         </span>
         <span class="st-sup-ht">
           <span class="st-sup-t">支持开发</span>
-          <span class="st-sup-s">你的支持，是这个工具继续维护下去的动力</span>
+          <span class="st-sup-s">你的支持，是继续维护下去的动力</span>
         </span>
       </div>
 
-      <div class="st-card st-sup-card" id="st-sup-card">
-        <p class="st-sup-ct">微信扫码</p>
-        <div class="st-sup-qr">
-          <img id="st-sup-img" src="../../support/wechat.png" alt="微信收款码" width="216" height="216">
-        </div>
-        <p class="st-sup-hint">保存到相册后，打开微信「扫一扫」，右上角相册里选这张图即可</p>
+      <div class="st-sup-deck" id="st-sup-deck">
+        <article class="st-card st-sup-swipe" id="st-sup-card">
+          <p class="st-sup-ct">微信扫码捐款</p>
+          <div class="st-sup-qr">
+            <img id="st-sup-img" src="../../support/wechat.png" alt="微信收款码" width="216" height="216">
+          </div>
+          <p class="st-sup-hint">保存到相册后，打开微信「扫一扫」，右上角相册里选这张图即可</p>
+          <button type="button" class="st-sup-save" id="st-sup-save">保存收款码到相册</button>
+        </article>
+        <article class="st-card st-sup-swipe" id="st-sup-afd-card">
+          <p class="st-sup-ct">爱发电捐款</p>
+          <div class="st-sup-qr is-afdian">
+            <img id="st-sup-afd-img" src="../../support/afdian.png" alt="爱发电图标" width="172" height="172">
+          </div>
+          <button type="button" class="st-sup-link" id="st-sup-afd-link">https://afdian.com/a/wow508</button>
+          <button type="button" class="st-sup-save" id="st-sup-afd-go">前往爱发电支持</button>
+        </article>
+      </div>
+
+      <div class="st-sup-swipe-hint" id="st-sup-swipe-hint">
+        <span class="st-sup-dots" aria-hidden="true"><span class="st-sup-dot is-on"></span><span class="st-sup-dot"></span></span>
+        <span>左右滑动切换</span>
       </div>
 
       <div class="st-sup-empty" id="st-sup-empty" hidden>
@@ -1098,8 +1166,6 @@ const SETTINGS_HTML = (aboutList) => `
       </div>
 
       <p class="st-sup-thanks">感谢每一份支持</p>
-
-      <button type="button" class="st-sup-save" id="st-sup-save">保存收款码到相册</button>
     </div>
   </section>
 
@@ -1401,6 +1467,7 @@ const SETTINGS_JS = `
     pageHist.hidden = name !== "hist";
     pageDiag.hidden = name !== "diag";
     layer.scrollTop = 0;
+    if (name === "support") supOnShow();
     if (name === "thanks") renderThanks();
     if (name === "lang") renderLang();
     if (name === "hist" && typeof window.__wowHistReload === "function") window.__wowHistReload();
@@ -1539,23 +1606,181 @@ const SETTINGS_JS = `
     if (empty) empty.hidden = shown > 0;
   }
 
-  /* 支持开发：收款码随包放在 assets/support 下，安卓侧直接读这份资源写进相册，
-     不用页面转 base64。桌面版和网页没有这条通道，退化成浏览器下载。 */
+  /* 支持开发：收款码 / 爱发电图标随包放在 assets/support 下，安卓侧直接读
+     收款码资源写进相册，不用页面转 base64；桌面版没有这条通道，退化成浏览器下载。
+     卡片参考 YunX 支持页做成堆叠轮播：当前卡片居中，另一张缩小、轻微倾斜从
+     一侧露出，左右滑动循环换牌。 */
+  var AFDIAN_URL = "https://afdian.com/a/wow508";
+  var supDeck = document.getElementById("st-sup-deck");
+  var supCards = [document.getElementById("st-sup-card"), document.getElementById("st-sup-afd-card")];
   var supImg = document.getElementById("st-sup-img");
+  var supAfdImg = document.getElementById("st-sup-afd-img");
   var supSave = document.getElementById("st-sup-save");
-  var supCard = document.getElementById("st-sup-card");
+  var supAfdLink = document.getElementById("st-sup-afd-link");
+  var supAfdGo = document.getElementById("st-sup-afd-go");
   var supEmpty = document.getElementById("st-sup-empty");
+  var supHint = document.getElementById("st-sup-swipe-hint");
+  var supDots = document.querySelectorAll("#st-sup-swipe-hint .st-sup-dot");
 
-  function supMissing() {
-    if (supCard) supCard.hidden = true;
-    if (supEmpty) supEmpty.hidden = false;
-    if (supSave) supSave.hidden = true;
+  var SUP_PEEK = 42;         /* 底牌露出的横向位移（px） */
+  var SUP_TILT = 4;          /* 底牌倾斜角（deg） */
+  var SUP_BACK_SCALE = 0.90; /* 底牌静止缩放 */
+  var supIdx = 0;            /* 当前在前面的卡片 */
+  var supSide = 1;           /* 底牌停在哪侧：+1 右 / -1 左 */
+  var supTravel = 0;         /* 行进量（px，带符号）——唯一驱动量 */
+  var supAnim = 0;           /* 松手后动画的 rAF id */
+  var supDrag = null;        /* 正在拖动的手势 */
+  var supW = 0;              /* 牌堆宽度（px） */
+  var supDead = [false, false];
+  var supDragEndAt = 0;
+
+  function supRest() {
+    supTravel = 0;
+    if (!supDeck || !supCards[0] || !supCards[1]) return;
+    supW = supDeck.clientWidth || supW || 1;
+    var front = supCards[supIdx], back = supCards[1 - supIdx];
+    front.style.transform = "translate3d(0,0,0) rotate(0deg) scale(1)";
+    front.style.zIndex = "2";
+    front.style.pointerEvents = "";
+    front.setAttribute("aria-hidden", "false");
+    back.style.transform = "translate3d(" + (supSide * SUP_PEEK) + "px,0,0) rotate("
+      + (supSide * SUP_TILT) + "deg) scale(" + SUP_BACK_SCALE + ")";
+    back.style.zIndex = "1";
+    back.style.pointerEvents = "none";
+    back.setAttribute("aria-hidden", "true");
+    for (var i = 0; i < supDots.length; i++) supDots[i].classList.toggle("is-on", i === supIdx);
   }
-  if (supImg) {
-    supImg.addEventListener("error", supMissing);
-    /* 已经加载失败过的图不会再触发 error，补一次兜底 */
-    if (supImg.complete && !supImg.naturalWidth) supMissing();
+
+  /* 把带符号的行进量画成两张牌的位置。t 从 0 到 2W-P：
+     0..W 顶牌跟手滑出；W 之后它从屏幕外另一侧绕回，落到后位（2W-P）。
+     底牌同步从露出位放大到居中。t 到 2W-P 时状态正好等于「换牌后 travel=0」。 */
+  function supApply(travel) {
+    if (!supCards[0] || !supCards[1]) return;
+    if (travel === 0) { supRest(); return; }
+    var front = supCards[supIdx], back = supCards[1 - supIdx];
+    var t = Math.abs(travel);
+    var dir = travel < 0 ? -1 : 1;
+    var W = supW || supDeck.clientWidth || 1;
+    var total = 2 * W - SUP_PEEK;
+    if (t > total) t = total;
+    var k = t / total;
+    /* 顶牌：先滑出（0..W），再从另一侧绕回（W..total） */
+    var x1, rot1, sc1;
+    if (t <= W) {
+      x1 = dir * t;
+      rot1 = dir * SUP_TILT * (t / W);
+      sc1 = 1;
+    } else {
+      var p = (t - W) / (total - W);
+      x1 = dir * (t - 2 * W);
+      rot1 = dir * SUP_TILT * (1 - 2 * p);
+      sc1 = 1 + (SUP_BACK_SCALE - 1) * p;
+    }
+    /* 底牌：从露出位前移到居中 */
+    var x2 = supSide * SUP_PEEK * (1 - k);
+    var rot2 = supSide * SUP_TILT * (1 - k);
+    var sc2 = SUP_BACK_SCALE + (1 - SUP_BACK_SCALE) * k;
+    front.style.transform = "translate3d(" + x1 + "px,0,0) rotate(" + rot1 + "deg) scale(" + sc1 + ")";
+    back.style.transform = "translate3d(" + x2 + "px,0,0) rotate(" + rot2 + "deg) scale(" + sc2 + ")";
+    /* 顶牌完全滑出屏幕后再交换层序，避免两张牌互相盖 */
+    var swapped = t >= W;
+    front.style.zIndex = swapped ? "1" : "2";
+    back.style.zIndex = swapped ? "2" : "1";
+    front.style.pointerEvents = "none";
+    back.style.pointerEvents = "none";
   }
+
+  function supMoveTo(target, ms, done) {
+    if (supAnim) cancelAnimationFrame(supAnim);
+    var from = supTravel;
+    var start = 0;
+    function step(ts) {
+      if (!start) start = ts;
+      var p = Math.min(1, (ts - start) / ms);
+      var e = 1 - Math.pow(1 - p, 3);
+      supTravel = from + (target - from) * e;
+      supApply(supTravel);
+      if (p < 1) {
+        supAnim = requestAnimationFrame(step);
+      } else {
+        supAnim = 0;
+        supTravel = target;
+        if (done) done();
+      }
+    }
+    supAnim = requestAnimationFrame(step);
+  }
+
+  function supCommit(dir) {
+    var W = supW || supDeck.clientWidth || 1;
+    var total = 2 * W - SUP_PEEK;
+    var t = Math.abs(supTravel);
+    var ms = Math.max(180, Math.min(420, 200 + (total - t) / W * 120));
+    supMoveTo(dir * total, ms, function () {
+      supIdx = 1 - supIdx;
+      supSide = -dir;
+      supRest();
+    });
+  }
+
+  function supCancel() {
+    supMoveTo(0, 200, function () { supRest(); });
+  }
+
+  /* 两张卡的图片都按固定尺寸排版；缺图时只藏起缺的那张，两张都缺才显示空状态 */
+  function supSyncAvail() {
+    var alive = 0;
+    for (var i = 0; i < 2; i++) {
+      if (!supCards[i]) continue;
+      supCards[i].hidden = supDead[i];
+      if (!supDead[i]) alive++;
+    }
+    if (supEmpty) supEmpty.hidden = alive > 0;
+    if (supHint) supHint.hidden = alive < 2;
+    if (!alive) return;
+    if (supDead[supIdx]) supIdx = supDead[0] ? 1 : 0;
+    supLayout();
+  }
+
+  /* 量出最高的一张卡片，让两张卡等高、牌堆高度固定，换牌时页面不跳 */
+  function supLayout() {
+    if (!supDeck || !supCards[0] || !supCards[1]) return;
+    if (supDeck.clientWidth <= 0) return;
+    supW = supDeck.clientWidth;
+    for (var i = 0; i < 2; i++) supCards[i].style.minHeight = "";
+    var h = 0;
+    for (var j = 0; j < 2; j++) {
+      if (!supDead[j]) h = Math.max(h, supCards[j].offsetHeight);
+    }
+    if (!h) return;
+    for (var k = 0; k < 2; k++) if (!supDead[k]) supCards[k].style.minHeight = h + "px";
+    supDeck.style.height = (h + 16) + "px";
+    if (!supDrag && !supAnim) supRest();
+  }
+
+  function supOnShow() {
+    if (!supDeck) return;
+    if (supImg && supImg.complete && !supImg.naturalWidth) supDead[0] = true;
+    if (supAfdImg && supAfdImg.complete && !supAfdImg.naturalWidth) supDead[1] = true;
+    supSyncAvail();
+    try {
+      if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+        document.fonts.ready.then(function () {
+          if (pageSupport && !pageSupport.hidden) supLayout();
+        });
+      }
+    } catch (e) {}
+  }
+
+  if (supImg) supImg.addEventListener("error", function () {
+    supDead[0] = true;
+    supSyncAvail();
+  });
+  if (supAfdImg) supAfdImg.addEventListener("error", function () {
+    supDead[1] = true;
+    supSyncAvail();
+  });
+
   if (supSave) {
     supSave.addEventListener("click", function () {
       var r = native("saveSupportQr");
@@ -1570,6 +1795,87 @@ const SETTINGS_JS = `
         return;
       }
       toast(r || tr("toast_save_fail"));
+    });
+  }
+
+  function supOpenAfdian() {
+    var r = native("openUrl", AFDIAN_URL);
+    if (r === null) {
+      try { window.open(AFDIAN_URL, "_blank"); } catch (e) {}
+      return;
+    }
+    if (String(r) !== "ok") toast(String(r || tr("toast_open_fail")));
+  }
+  if (supAfdLink) supAfdLink.addEventListener("click", supOpenAfdian);
+  if (supAfdGo) supAfdGo.addEventListener("click", supOpenAfdian);
+
+  if (supDeck) {
+    supDeck.addEventListener("pointerdown", function (e) {
+      if (supAnim) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      supW = supDeck.clientWidth || supW || 1;
+      supDrag = {
+        id: e.pointerId, x0: e.clientX, y0: e.clientY,
+        dx: 0, vx: 0, lastX: e.clientX, lastT: Date.now(),
+        moved: false
+      };
+    });
+    window.addEventListener("pointermove", function (e) {
+      var d = supDrag;
+      if (!d || e.pointerId !== d.id) return;
+      var dx = e.clientX - d.x0;
+      var dy = e.clientY - d.y0;
+      if (!d.moved) {
+        if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+        /* 纵向滑动是在滚页面，不抢手势 */
+        if (Math.abs(dy) > Math.abs(dx)) { supDrag = null; return; }
+        d.moved = true;
+      }
+      var now = Date.now();
+      var dt = now - d.lastT;
+      if (dt > 0) {
+        var v = (e.clientX - d.lastX) / dt;
+        d.vx = d.vx * 0.4 + v * 0.6;
+        d.lastX = e.clientX;
+        d.lastT = now;
+      }
+      d.dx = dx;
+      var W = supW || 1;
+      supTravel = Math.max(-W, Math.min(W, dx));
+      supApply(supTravel);
+    });
+    function supEndDrag(e) {
+      var d = supDrag;
+      if (!d || e.pointerId !== d.id) return;
+      supDrag = null;
+      if (!d.moved) return;
+      supDragEndAt = Date.now();
+      var W = supW || 1;
+      var thr = Math.min(88, W * 0.18);
+      var dx = d.dx, vx = d.vx;
+      var dir = 0;
+      if (Math.abs(dx) >= thr) dir = dx < 0 ? -1 : 1;
+      else if (Math.abs(vx) >= 0.5) dir = vx < 0 ? -1 : 1;
+      if (dir) supCommit(dir); else supCancel();
+    }
+    window.addEventListener("pointerup", supEndDrag);
+    window.addEventListener("pointercancel", function (e) {
+      var d = supDrag;
+      if (!d || e.pointerId !== d.id) return;
+      supDrag = null;
+      if (d.moved) { supDragEndAt = Date.now(); supCancel(); }
+    });
+    /* 从按钮上起手拖动后松手会补一个 click，拖完这一下别误触按钮 */
+    supDeck.addEventListener("click", function (e) {
+      if (Date.now() - supDragEndAt < 300) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
+    window.addEventListener("resize", function () {
+      if (!supDeck || !pageSupport || pageSupport.hidden) return;
+      if (supDrag || supAnim) return;
+      supLayout();
     });
   }
 
@@ -3099,15 +3405,21 @@ function main() {
   copyDir(path.join(SRC, "tools", "upscale", "js"), path.join(up, "js"));
   copyDir(path.join(SRC, "tools", "upscale", "models"), path.join(up, "models"));
 
-  /* 支持开发的收款码：源图固化在 _appsrc/support/ 下，拷进应用包供页面显示、
-     安卓侧也从同一份资源写相册。没有这张图时页面显示空状态，不影响打包。 */
+  /* 支持开发的收款码与爱发电图标：源图固化在 _appsrc/support/ 下，拷进应用包
+     供页面显示、安卓侧也从收款码那份资源写相册。缺图时对应卡片隐藏，不影响打包。 */
+  const supOut = path.join(OUT, "support");
+  fs.mkdirSync(supOut, { recursive: true });
   const qrSrc = path.join(SRC, "support", "wechat.png");
   if (fs.existsSync(qrSrc)) {
-    const qrOut = path.join(OUT, "support");
-    fs.mkdirSync(qrOut, { recursive: true });
-    fs.copyFileSync(qrSrc, path.join(qrOut, "wechat.png"));
+    fs.copyFileSync(qrSrc, path.join(supOut, "wechat.png"));
   } else {
     console.log("提示：support/wechat.png 不存在，支持开发页会显示空状态");
+  }
+  const afdSrc = path.join(SRC, "support", "afdian.png");
+  if (fs.existsSync(afdSrc)) {
+    fs.copyFileSync(afdSrc, path.join(supOut, "afdian.png"));
+  } else {
+    console.log("提示：support/afdian.png 不存在，爱发电卡片会显示空状态");
   }
 
   let bytes = 0;
