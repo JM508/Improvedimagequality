@@ -2988,6 +2988,8 @@ public class MainActivity extends Activity {
   /* 崩溃记录统一走 Diag，这里只留一个读文本的小工具给索引和诊断用 */
 
   private static String readText(File f) throws IOException {
+    /* 只读历史索引，正常情况下几 KB；设 2 MB 上限防止异常索引顶爆 Java 堆 */
+    if (f.length() > 2L * 1024 * 1024) throw new IOException("历史索引超过 2 MB 上限");
     try (FileInputStream in = new FileInputStream(f)) {
       ByteArrayOutputStream bo = new ByteArrayOutputStream();
       byte[] buf = new byte[8192];
@@ -3011,6 +3013,7 @@ public class MainActivity extends Activity {
   private String save(String dataUrl, String name) {
     OutputStream os = null;
     Uri created = null;
+    File createdFile = null;
     boolean ok = false;
     try {
       int comma = dataUrl == null ? -1 : dataUrl.indexOf(',');
@@ -3048,6 +3051,7 @@ public class MainActivity extends Activity {
       File dir = new File(base, SAVE_SUB);
       if (!dir.exists()) dir.mkdirs();
       File f = new File(dir, fileName);
+      createdFile = f;
       os = new FileOutputStream(f);
       Bridge.streamBase64(dataUrl, os);
       os.flush();
@@ -3060,6 +3064,8 @@ public class MainActivity extends Activity {
       if (!ok && created != null) {
         try { getContentResolver().delete(created, null, null); } catch (Throwable ignore) {}
       }
+      /* 旧版直接写私有外部目录，失败同样别留半成品图片 */
+      if (!ok && createdFile != null) createdFile.delete();
     }
   }
 

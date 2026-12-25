@@ -1,0 +1,31 @@
+name: code-check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: code-check
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: 四类回归断言
+        run: node scripts/check-code.mjs
+      - name: 生成物一致性
+        run: |
+          node appbundle.js
+          node android-app/sync-assets.js
+          git diff --ignore-cr-at-eol --exit-code -- android-app/app/src/main/assets/

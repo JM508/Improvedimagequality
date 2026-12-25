@@ -682,6 +682,8 @@ public final class Diag {
 
   private static String readIfExists(File f) {
     if (!f.isFile()) return "";
+    /* 写盘受 MAX_FILE_BYTES 滚动约束，这里再留一道读取上限兜底 */
+    if (f.length() > MAX_FILE_BYTES * 4) return "";
     try (FileInputStream in = new FileInputStream(f)) {
       ByteArrayOutputStream bo = new ByteArrayOutputStream();
       byte[] buf = new byte[8192];

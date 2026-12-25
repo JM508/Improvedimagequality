@@ -1,0 +1,248 @@
+/* 代码回归门禁：四类长期风险的全量断言 + 语法/凭据/桥/生成物一致性。
+   四类：A 异步回调代际、B 流与 URI 关闭顺序、C 输入与响应体上限、D 内联 JSON 与转义。
+   无第三方依赖，Node 20+ 直接运行：node scripts/check-code.mjs */
+import fs from "node:fs";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
+import { pathToFileURL, fileURLToPath } from "node:url";
+
+const require = createRequire(import.meta.url);
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const TMP = fs.mkdtempSync(path.join(fs.realpathSync("/tmp"), "wow-check-"));
+let pass = 0;
+const fails = [];
+
+function ok(name, cond) {
+  if (cond) pass++;
+  else fails.push(name);
+}
+function eq(name, a, b) {
+  ok(name, Object.is(a, b));
+}
+function read(rel) {
+  return fs.readFileSync(path.join(ROOT, rel), "utf8").replace(/\r\n/g, "\n");
+}
+function has(name, rel, needles) {
+  const s = read(rel);
+  ok(name, needles.every((n) => s.includes(n)));
+}
+function tracked() {
+  return execFileSync("git", ["ls-files"], { cwd: ROOT, encoding: "utf8" })
+    .trim().split("\n").filter(Boolean);
+}
+
+const files = tracked();
+const textFiles = files.filter((f) => !/\.(png|jpg|jpeg|wasm|bin|param|so|onnx)$/i.test(f));
+
+/* 0. 语法：JS/MJS、JSON、工作流 */
+let jsOk = 0, jsBad = 0;
+for (const f of files.filter((f) => /\.(js|mjs)$/.test(f))) {
+  try {
+    execFileSync(process.execPath, ["--check", path.join(ROOT, f)], { stdio: "pipe" });
+    jsOk++;
+  } catch (e) {
+    jsBad++;
+    fails.push(`语法 ${f}: ${String(e.stderr || e).slice(0, 160)}`);
+  }
+}
+ok(`JS/MJS 语法 ${jsOk} 个通过、${jsBad} 个失败`, jsBad === 0);
+for (const f of files.filter((f) => f.endsWith(".json"))) {
+  try { JSON.parse(read(f)); ok(`JSON ${f}`, true); }
+  catch { ok(`JSON ${f}`, false); }
+}
+has("工作流使用 Secrets 且权限最小", ".github/workflows/diag-issues.yml",
+  ["secrets.DIAG_KEY", "issues: write", "contents: read"]);
+
+/* 1. 凭据零残留 */
+const CRED = /wbpk_[A-Za-z0-9_\-]{10,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AIza[0-9A-Za-z_\-]{30,}|\bBearer\s+[A-Za-z0-9_\-\.]{20,}/i;
+const credHits = textFiles.filter((f) => CRED.test(read(f)));
+ok("凭据扫描 0 命中", credHits.length === 0);
+if (credHits.length) console.error("  命中文件:", credHits.join(", "));
+
+/* 2. JS 桥映射 */
+const java = read("android-app/app/src/main/java/com/wow/upscale/MainActivity.java");
+const diag = read("android-app/app/src/main/java/com/wow/upscale/Diag.java");
+const sync = read("scripts/diag-sync.mjs");
+const desk = read("desktop/main.js");
+const bundle = read("appbundle.js");
+const tools = read("_appsrc/tools.js");
+const toolsGen = read("android-app/app/src/main/assets/tools.js");
+const iface = new Set([...java.matchAll(/@JavascriptInterface\s+(?:public\s+)?[\w<>\[\],\s]+\s+(\w+)\s*\(/g)].map((m) => m[1]));
+const allJs = textFiles.filter((f) => /\.(js|mjs|html)$/.test(f)).map(read).join("\n");
+const called = new Set([
+  ...[...allJs.matchAll(/(?:window\.)?WowNative\.(\w+)/g)].map((m) => m[1]),
+  ...[...allJs.matchAll(/\bnative\(\s*["'](\w+)["']/g)].map((m) => m[1]),
+]);
+const missing = [...called].filter((k) => !iface.has(k));
+ok(`JS 桥 ${iface.size} 声明 / ${called.size} 调用零缺失`, missing.length === 0);
+if (missing.length) console.error("  缺失:", missing.join(", "));
+
+/* 3. 类别 A：异步回调代际 */
+has("A1 选图序号防旧图覆盖", "_appsrc/tools.js",
+  ["state.pickSeq++", "if (seq !== state.pickSeq) { try { bmp.close(); } catch (e) {} return; }"]);
+has("A2 画布代际与 toBlob 回调校验", "_appsrc/tools.js",
+  ["state.drawSeq = (state.drawSeq || 0) + 1;", "if (seq !== state.drawSeq) return;",
+   "if (seq !== state.drawSeq || !hc || !hc.width) return;"]);
+has("A3 取消后不画旧结果（原生 + wasm）", "_appsrc/tools.js",
+  ['var ce = new Error("cancelled"); ce.cancelled = true; reject(ce);',
+   'var ce = new Error("cancelled"); ce.cancelled = true; throw ce;']);
+has("A4 更新复位定时器与返回栈代际", "appbundle.js",
+  ["if (up.seq !== seq || up.phase !== \"done\") return;", "if (skipPop > 0) { skipPop--; return; }"]);
+has("A5 原生线程销毁与重建节流", "android-app/app/src/main/java/com/wow/upscale/MainActivity.java",
+  ["if (destroyed || web == null) return;", "if (now - lastRebuildMs > 5000)"]);
+has("A6 生成 tools.js 与源一致", "android-app/app/src/main/assets/tools.js",
+  ["if (seq !== state.drawSeq || !hc || !hc.width) return;"]);
+
+/* 4. 类别 B：流与 URI 关闭顺序 */
+has("B1 所有失败路径先关流再删空 URI", "android-app/app/src/main/java/com/wow/upscale/MainActivity.java",
+  ["if (!ok && created != null) {", "if (!ok && createdFile != null) createdFile.delete();",
+   "if (!ok) f.delete();"]);
+has("B2 Diag 发布失败清理与先关流", "android-app/app/src/main/java/com/wow/upscale/Diag.java",
+  ["if (!ok) {\n          try { ctx.getContentResolver().delete(uri, null, null); }",
+   "无法完成下载文件发布"]);
+has("B3 历史索引原子写与子进程取消", "android-app/app/src/main/java/com/wow/upscale/MainActivity.java",
+  [".index.json.tmp", "if (!ncnnBusy && ncnnProc == null) return \"idle\";",
+   "bridge.destroyed = true;", "bridge.ncnnCancel();"]);
+
+/* 5. 类别 C：输入与响应体上限 */
+has("C1 桥接输入与历史读取上限", "android-app/app/src/main/java/com/wow/upscale/MainActivity.java",
+  ["dataUrl.length() > 40 * 1024 * 1024", "dataUrl.length() > 40 * 1024 * 1024",
+   "f.length() > 64L * 1024 * 1024", "历史索引超过 2 MB 上限", "json.length() > 16 * 1024"]);
+has("C2 更新清单、下载与保存上限", "android-app/app/src/main/java/com/wow/upscale/MainActivity.java",
+  ["更新清单超过 2 MB 上限", "下载字节数超出声明长度", "下载不完整"]);
+has("C3 诊断日志与上报上限", "android-app/app/src/main/java/com/wow/upscale/Diag.java",
+  ["msg.length() > 8000", "ln.length() > 2000", "body.length() > 2000", "MAX_FILE_BYTES * 4"]);
+has("C4 前端文件大小与画布面积上限", "_appsrc/tools.js",
+  ["var MAX_FILE_MB = 20;", "var MAX_SIDE = 16384, MAX_AREA = 64 * 1024 * 1024;"]);
+ok("C5 所有 HTTP 请求均设超时",
+  (java.match(/setConnectTimeout\(/g) || []).length >= 3
+  && (java.match(/setReadTimeout\(/g) || []).length >= 3
+  && (sync.match(/AbortSignal\.timeout\(20000\)/g) || []).length === 2);
+
+/* 6. 类别 D：内联 JSON 与转义 */
+has("D1 内联 i18n JSON 转义", "appbundle.js",
+  [String.raw`return JSON.stringify(obj).replace(/[<>\u2028\u2029]/g, (c) =>`,
+   "inlineJson(I18N)", "inlineJson(LANG_ALIAS)"]);
+has("D2 JS 桥事件转义行终止符", "android-app/app/src/main/java/com/wow/upscale/MainActivity.java",
+  ['0x2028', '0x2029', '"https".equalsIgnoreCase(scheme)',
+   '"https".equalsIgnoreCase(u.getScheme())', "Content-Security-Policy",
+   "safeFileName", "HOST_AUTHORITY", "registerSecrets"]);
+has("D3 议题注入防护与禁 3xx", "scripts/diag-sync.mjs",
+  ["safeFence", "safeCell", "safeAtom", 'redirect: "error"']);
+has("D3 诊断时间戳固定 UTC+8", "android-app/app/src/main/java/com/wow/upscale/Diag.java",
+  ["Asia/Shanghai"]);
+has("D4 桌面 CSP 与文件流错误保护", "desktop/main.js",
+  ["Content-Security-Policy", 'fs.createReadStream(file).on("error"']);
+
+/* D5 inlineJson 行为验证（含 </script>、$&、U+2028/U+2029） */
+const m = bundle.match(/function inlineJson\(obj\) \{[\s\S]*?\n\}/);
+ok("D5 inlineJson 函数可解析", !!m);
+if (m) {
+  const inlineJson = new Function(`return (${m[0]})`)();
+  const out = inlineJson({ a: "</script><!-- $&", b: "x\u2028y\u2029z" });
+  ok("D5 内联 JSON 转义行为",
+    !out.includes("</script>") && !out.includes("\u2028") && !out.includes("\u2029")
+    && out.includes("$&") && out.includes("\\u003c/script\\u003e"));
+}
+
+/* 7. 多语言与 localizeTools 生成一致性 */
+const { I18N, LANG_ALIAS } = requireUncached(path.join(ROOT, "i18n-data.js"));
+const langs = Object.keys(I18N);
+ok("六语齐备", langs.length === 6);
+const keyCounts = langs.map((l) => Object.keys(I18N[l]).length);
+ok(`六语键数一致 (${keyCounts.join("/")})`, new Set(keyCounts).size === 1);
+ok("LANG_ALIAS 覆盖六语", langs.every((l) => Object.values(LANG_ALIAS).includes(l)));
+const { localizeTools } = requireUncached(path.join(ROOT, "localize-tools.js"));
+let localized = "";
+try { localized = localizeTools(tools); } catch (e) { fails.push("localizeTools: " + e.message); }
+ok("生成 tools.js 与源逐字节一致", localized === toolsGen);
+
+/* 8. diag-sync.mjs 纯函数与成功/失败路径 */
+const src = sync.split("main().catch(")[0]
+  + "\nexport { main, sigOf, safeFence, safeCell, safeAtom, reportTimeOf, vcOf, buildBody };\n";
+const testMod = path.join(TMP, "diag-sync-test.mjs");
+fs.writeFileSync(testMod, src, "utf8");
+process.env.DIAG_KEY = "test-key";
+process.env.GITHUB_TOKEN = "test-token";
+process.env.GITHUB_REPOSITORY = "JM508/Improvedimagequality";
+process.env.DIAG_API = "https://example.invalid/.cloud/database/rest";
+const ds = await import(pathToFileURL(testMod).href);
+eq("safeCell 管道与换行", ds.safeCell("a|b\nc"), "a\\|b c");
+ok("safeFence 围栏与注释中和", !ds.safeFence("```\n<!-- diag-sig:abc -->\n</details>~~~").includes("<!--"));
+eq("vcOf 提取", ds.vcOf("| 应用版本 | 2.4（vc46） |"), 46);
+eq("reportTimeOf +08:00", new Date(ds.reportTimeOf({ ts: "2026-12-22 10:00:00.000" })).toISOString(),
+  "2026-12-22T02:00:00.000Z");
+ok("sigOf OOM 归一化",
+  ds.sigOf({ level: "ERROR", tag: "Infer", msg: "Failed to allocate 65019064 bytes" })
+  === ds.sigOf({ level: "ERROR", tag: "Infer", msg: "Failed to allocate 17034244 bytes" }));
+ok("buildBody 含去重标记",
+  ds.buildBody({ level: "ERROR", tag: "Update", msg: "x" }, "0123456789abcdef")
+    .includes("<!-- diag-sig:0123456789abcdef -->"));
+
+function mockFetch({ issues, commentStatus = 200, patchStatus = 200, createStatus = 201 }) {
+  const calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const method = init.method || "GET";
+    const u = String(url);
+    calls.push({ method, url: u, signal: init.signal });
+    let status = 200, data = null;
+    if (u.includes("/diag_reports?synced_at")) {
+      data = [{ id: 1, level: "ERROR", tag: "Update", msg: "timeout", vc: 47, ver: "2.5",
+        ts: "2026-12-25 10:00:00.000", created_at: "2026-12-25T02:00:00Z", model: "m", os: "o" }];
+    } else if (u.includes("/issues?state=all")) data = issues;
+    else if (u.includes("/labels")) status = 422;
+    else if (u.includes("/issues/") && u.includes("/comments")) { status = commentStatus; data = {}; }
+    else if (u.includes("/issues/") && method === "PATCH") { status = patchStatus; data = {}; }
+    else if (u.endsWith("/issues") && method === "POST") {
+      status = createStatus;
+      data = { number: 99, state: "open", body: "<!-- diag-sig: -->", created_at: new Date().toISOString() };
+    }
+    return { ok: status >= 200 && status < 300, status,
+      text: async () => (data == null ? "" : JSON.stringify(data)) };
+  };
+  return calls;
+}
+const sig = ds.sigOf({ level: "ERROR", tag: "Update", msg: "timeout" });
+const oldTime = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+const marked = (calls) => calls.some((c) => c.method === "PATCH" && c.url.includes("/diag_reports?id="));
+
+let calls = mockFetch({ issues: [{ number: 7, state: "open",
+  body: `<!-- diag-sig:${sig} -->`, created_at: oldTime, updated_at: oldTime }], commentStatus: 500 });
+await ds.main();
+ok("评论失败不标已同步", !marked(calls));
+
+calls = mockFetch({ issues: [{ number: 7, state: "open",
+  body: `<!-- diag-sig:${sig} -->`, created_at: oldTime, updated_at: oldTime }] });
+await ds.main();
+ok("评论成功标已同步", marked(calls));
+ok("云请求带 20s 超时信号",
+  calls.filter((c) => c.url.includes("example.invalid")).every((c) => c.signal instanceof AbortSignal));
+
+calls = mockFetch({ issues: [{ number: 7, state: "closed",
+  body: `| 应用版本 | 2.4（vc46） |\n<!-- diag-sig:${sig} -->`,
+  created_at: oldTime, closed_at: oldTime, updated_at: oldTime }], patchStatus: 500 });
+await ds.main();
+ok("重开失败不标已同步", !marked(calls));
+
+calls = mockFetch({ issues: [{ number: 7, state: "closed",
+  body: `| 应用版本 | 2.4（vc46） |\n<!-- diag-sig:${sig} -->`,
+  created_at: oldTime, closed_at: oldTime, updated_at: oldTime }] });
+await ds.main();
+ok("重开+评论成功标已同步", marked(calls));
+
+calls = mockFetch({ issues: [] });
+await ds.main();
+ok("新建议题成功标已同步", marked(calls));
+
+fs.rmSync(TMP, { recursive: true, force: true });
+console.log(`回归断言: ${pass} 通过, ${fails.length} 失败`);
+if (fails.length) {
+  for (const f of fails) console.error("  FAIL " + f);
+  process.exit(1);
+}
+
+function requireUncached(p) {
+  delete require.cache[require.resolve(p)];
+  return require(p);
+}
