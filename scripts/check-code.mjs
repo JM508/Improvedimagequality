@@ -251,9 +251,15 @@ ok("G3 首次启动引导页三页与十一语齐备",
   && [0, 1, 2].every((i) => genHtml.includes('data-ob="' + i + '"'))
   && genHtml.includes('wow.upscale.onboarded') && genHtml.includes('id="st-replay-ob"')
   && bundle.includes('"wow.upscale.onboarded"')
-  && genHtml.includes('var LANGS = ["follow",')
+  && genHtml.includes('var LANGS = ' + JSON.stringify(langs))
   && obKeys.every((k) => langs.every((l) => typeof I18N[l][k] === "string" && I18N[l][k].trim().length > 0))
   && obKeys.every((k) => genHtml.includes(I18N["zh-CN"][k])));
+ok("G4 首次启动引导页文案跟随系统语言",
+  read("i18n-runtime.js").includes('localStorage.getItem(LANG_KEY) || "follow"')
+  && read("i18n-runtime.js").includes("WowNative.getSystemLang")
+  && java.includes("public String getSystemLang()")
+  && genHtml.includes("applyStatic")
+  && genHtml.includes('id="ob-layer"'));
 
 /* 8. diag-sync.mjs 纯函数与成功/失败路径 */
 const src = sync.split("main().catch(")[0]

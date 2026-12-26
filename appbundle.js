@@ -3634,9 +3634,9 @@ const ONBOARDING_JS = `
   var THEME = "wow.upscale.theme";
   var GH_URL = "https://github.com/JM508/Improvedimagequality";
   var LABELS = ${inlineJson(LANG_LABELS)};
-  /* 与设置页一致：首项固定「跟随系统」，其后是 11 种语言；
-     首次启动默认偏好就是 follow，引导页本身也按系统语言显示 */
-  var LANGS = ${inlineJson(["follow"].concat(Object.keys(I18N)))};
+  /* 语言列表只列 11 种具体语言；首次启动默认偏好是 follow，
+     引导页文案由 i18n 运行时按系统语言渲染，让用户直接看懂 */
+  var LANGS = ${inlineJson(Object.keys(I18N))};
   var layer = document.getElementById("ob-layer");
   if (!layer) return;
   var slides = layer.querySelectorAll(".ob-slide");
