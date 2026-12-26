@@ -873,15 +873,27 @@ const ONBOARDING_CSS = `
 .ob-card p {
   margin: 0; font-size: 12.8px; line-height: 1.7; color: var(--secondary);
 }
-.ob-perm { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.ob-perm-t { margin: 0 0 4px; font-size: 14.5px; font-weight: 650; color: var(--text); }
-.ob-perm-b {
-  flex: 0 0 auto; border: 1px solid var(--accent); border-radius: 999px;
-  padding: 7px 14px; background: var(--accent-soft); color: var(--accent);
-  font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+.ob-perm-card { padding: 15px 16px 14px; border-radius: 18px; }
+.ob-perm-hd { display: flex; align-items: center; gap: 9px; }
+.ob-perm-hd svg { flex: 0 0 auto; width: 20px; height: 20px; color: var(--accent); }
+.ob-perm-t { margin: 0; font-size: 16px; font-weight: 650; color: var(--text); }
+.ob-perm-state {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 4px;
+  font-size: 12.5px; font-weight: 600; color: var(--accent); white-space: nowrap;
 }
-.ob-perm-b.is-done {
-  border-color: var(--border); background: var(--tertiary); color: var(--secondary);
+.ob-perm-state svg { width: 15px; height: 15px; }
+.ob-perm-state[hidden] { display: none; }
+.ob-perm-card > p {
+  margin: 10px 0 0; font-size: 13px; line-height: 1.7; color: var(--secondary);
+}
+.ob-perm-b {
+  margin-top: 12px; border: 1px solid var(--border); border-radius: 999px;
+  padding: 7px 20px; background: var(--tertiary); color: var(--accent);
+  font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.ob-perm-b[hidden] { display: none; }
+.ob-perm-skip {
+  margin: 4px 0 0; font-size: 12.5px; line-height: 1.65; color: var(--secondary);
 }
 .ob-group { display: flex; flex-direction: column; gap: 8px; }
 .ob-group-t { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
@@ -1000,24 +1012,52 @@ const ONBOARDING_HTML = `
     <section class="ob-slide" data-ob="2">
       <div class="ob-scroll">
         <h2 class="ob-h2">权限准备</h2>
-        <p class="ob-sub">以下权限按需使用，可随时在设置中关闭</p>
-        <article class="ob-card ob-perm">
-          <div>
+        <p class="ob-sub">画质提升只用下面这几项系统授权，都可以跳过，之后也能在「设置」里随时更改</p>
+        <article class="ob-card ob-perm-card">
+          <div class="ob-perm-hd">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M13.7 20.5a2 2 0 0 1-3.4 0" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+            </svg>
             <h3 class="ob-perm-t">通知权限</h3>
-            <p>显示处理进度与完成提醒</p>
+            <span class="ob-perm-state" data-ob-state="notify" hidden>
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9.5" stroke="currentColor" stroke-width="1.6"/><path d="M8 12.3l2.7 2.7L16.2 9.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span data-ob-state-label>已开启</span>
+            </span>
           </div>
-          <button type="button" class="ob-perm-b" data-ob-perm="notify">开启</button>
+          <p>处理进度、完成提醒显示在通知栏，也能让前台服务更稳地活下去；关闭后提升照常进行，只是看不到进度。</p>
+          <button type="button" class="ob-perm-b" data-ob-perm="notify">授权</button>
         </article>
-        <article class="ob-card ob-perm">
-          <div>
+        <article class="ob-card ob-perm-card">
+          <div class="ob-perm-hd">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <rect x="7" y="2.5" width="10" height="19" rx="2" stroke="currentColor" stroke-width="1.7"/>
+              <path d="M11 18h2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+              <path d="M12.5 6.5L9.5 12h3l-1 4.5 3-5.5h-3z" fill="currentColor"/>
+            </svg>
             <h3 class="ob-perm-t">后台运行</h3>
-            <p>锁屏后继续处理大图，避免中断</p>
+            <span class="ob-perm-state" data-ob-state="awake" hidden>
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9.5" stroke="currentColor" stroke-width="1.6"/><path d="M8 12.3l2.7 2.7L16.2 9.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span data-ob-state-label>已加入白名单</span>
+            </span>
           </div>
-          <button type="button" class="ob-perm-b" data-ob-perm="awake">开启</button>
+          <p>把画质提升加入「忽略电池优化」白名单，锁屏或切到后台后处理大图不会被系统冻结（推荐开启）。</p>
+          <button type="button" class="ob-perm-b" data-ob-perm="awake">授权</button>
         </article>
-        <article class="ob-card">
-          <p>无需存储权限：选图与保存走系统文件选择器</p>
+        <article class="ob-card ob-perm-card">
+          <div class="ob-perm-hd">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            </svg>
+            <h3 class="ob-perm-t">存储权限</h3>
+            <span class="ob-perm-state">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9.5" stroke="currentColor" stroke-width="1.6"/><path d="M8 12.3l2.7 2.7L16.2 9.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>无需授权</span>
+            </span>
+          </div>
+          <p>Android 10 及以上选图与保存走系统文件选择器与媒体库，不需要存储权限。</p>
         </article>
+        <p class="ob-perm-skip">跳过的影响：没有通知权限 → 通知栏看不到处理进度；没有后台运行白名单 → 息屏后处理大图可能被暂停。Android 10 及以上保存文件不需要存储权限。</p>
       </div>
     </section>
     <section class="ob-slide" data-ob="3">
@@ -3788,9 +3828,14 @@ const ONBOARDING_JS = `
       var b = items[i];
       var kind = b.getAttribute("data-ob-perm");
       var on = native(kind === "notify" ? "getNotify" : "getKeepAwake") === true;
-      b.textContent = on ? tr("ob_perm_done") : tr("ob_perm_on");
-      b.classList.toggle("is-done", on);
-      b.setAttribute("aria-pressed", on ? "true" : "false");
+      b.hidden = on;
+      b.textContent = tr("ob_perm_on");
+      var st = permSlide.querySelector('[data-ob-state="' + kind + '"]');
+      if (st) {
+        st.hidden = !on;
+        var label = st.querySelector("[data-ob-state-label]");
+        if (label) label.textContent = tr(kind === "notify" ? "ob_perm_done" : "ob_perm_awake_done");
+      }
     }
   }
   if (permSlide) {

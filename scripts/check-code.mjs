@@ -248,8 +248,9 @@ const obKeys = ["ob_welcome", "ob_subtitle", "ob_ver", "ob_feat_1", "ob_feat_2",
   "ob_ready_title", "ob_ready_sub", "ob_ready_lang", "ob_ready_theme", "ob_replay", "ob_replay_s",
   "ob_website", "ob_line1", "ob_line2", "ob_wasm_warn",
   "ob_perm_title", "ob_perm_sub", "ob_perm_notify", "ob_perm_notify_s",
-  "ob_perm_awake", "ob_perm_awake_s", "ob_perm_no_storage",
-  "ob_perm_on", "ob_perm_done", "ob_perm_web"];
+  "ob_perm_awake", "ob_perm_awake_s", "ob_perm_awake_done",
+  "ob_perm_storage", "ob_perm_storage_s", "ob_perm_no_storage",
+  "ob_perm_on", "ob_perm_done", "ob_perm_skip", "ob_perm_web"];
 ok("G3 首次启动引导页四页与十一语齐备",
   genHtml.includes('id="ob-layer"') && genHtml.includes('window.__wowOnboarding')
   && [0, 1, 2, 3].every((i) => genHtml.includes('data-ob="' + i + '"'))
@@ -279,6 +280,9 @@ ok("G6 引导页首屏网页版双线路、警告提示与右下角下一步",
 ok("G8 引导页权限准备页复用原生通知与后台运行桥",
   genHtml.includes('data-ob="2"') && genHtml.includes('data-ob-perm="notify"')
   && genHtml.includes('data-ob-perm="awake"')
+  && genHtml.includes('data-ob-state="notify"') && genHtml.includes('data-ob-state="awake"')
+  && genHtml.includes('class="ob-perm-skip"')
+  && genHtml.includes("画质提升只用下面这几项系统授权") && !genHtml.includes("云析")
   && genHtml.includes('native("setNotify", true)')
   && genHtml.includes('native("setKeepAwake", true)')
   && java.includes("public boolean getNotify()")
