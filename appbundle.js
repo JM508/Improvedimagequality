@@ -850,7 +850,6 @@ const ONBOARDING_CSS = `
   background: transparent; color: var(--text); cursor: pointer;
   font: inherit; text-align: center;
 }
-.ob-web-link + .ob-web-link { border-top: 1px solid var(--border); }
 .ob-web-link:active { filter: brightness(.96); }
 .ob-web-link span:first-child { font-size: 14.5px; font-weight: 600; }
 .ob-warn {
