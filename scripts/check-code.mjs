@@ -298,8 +298,16 @@ ok("G8 引导页权限准备页复用原生通知与后台运行桥",
 ok("G9 设置页与引导页权限文案及状态同步",
   langs.every((l) => I18N[l].keep_s === I18N[l].ob_perm_awake_s)
   && genHtml.includes("if (keepS) keepS.textContent = tr(\"keep_s\");")
-  && genHtml.includes('if (r === "pending") return;')
+  && genHtml.includes('if (r === "pending") { keepAsk = true; return; }')
   && genHtml.includes('if (keepOn && !was) toast(tr("toast_keep_on"));'));
+ok("G10 拒绝白名单提示、重放引导回调、单卡缺图保护与历史失败清理",
+  genHtml.includes('var denied = !keepOn && (was || keepAsk);')
+  && genHtml.includes('if (denied) toast(tr("toast_keep_denied"));')
+  && genHtml.includes('if (r === "pending" && window.__wowKeepAsk) window.__wowKeepAsk();')
+  && genHtml.includes('window.__wowObPerms = renderPerms;\n    render();')
+  && genHtml.includes('if (supDead[0] || supDead[1]) return;')
+  && java.includes("boolean ok = false;")
+  && java.includes("if (!ok) histDropFiles(id);"));
 /* 生成页内联脚本必须是合法 JS：模板字符串里的反斜杠会被吞掉，
    只查 appbundle.js 语法抓不到生成后坏掉的正则等字面量。 */
 const genScripts = [...genHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);

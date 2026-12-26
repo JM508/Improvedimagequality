@@ -1278,6 +1278,8 @@ public class MainActivity extends Activity {
 
     @JavascriptInterface
     public String historySave(String dataUrl, String metaJson) {
+      String id = "";
+      boolean ok = false;
       try {
         int comma = dataUrl == null ? -1 : dataUrl.indexOf(',');
         if (comma < 0) return "";
@@ -1290,7 +1292,7 @@ public class MainActivity extends Activity {
 
         File dir = histDir();
         String base = "h" + System.currentTimeMillis();
-        String id = base;
+        id = base;
         for (int k = 2; new File(dir, id + "." + ext).exists(); k++) id = base + "-" + k;
         File img = new File(dir, id + "." + ext);
         try (FileOutputStream fo = new FileOutputStream(img)) {
@@ -1321,8 +1323,12 @@ public class MainActivity extends Activity {
         for (int i = 0; i < a.length(); i++) b.put(a.get(i));
         histTrim(b);
         histWrite(b);
+        ok = true;
         return id;
       } catch (Throwable e) {
+        /* 图片已落盘但缩略图或索引失败时，别留孤儿文件：
+           它们不在 index.json 里，之后的删除与容量裁剪都扫不到 */
+        if (!ok) histDropFiles(id);
         return "";
       }
     }

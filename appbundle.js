@@ -2309,6 +2309,9 @@ const SETTINGS_JS = `
   if (supDeck) {
     supDeck.addEventListener("pointerdown", function (e) {
       if (e.pointerType === "mouse" && e.button !== 0) return;
+      /* 缺一张卡时只剩活卡可操作：不许滑动，否则翻牌会把隐藏的死卡翻到前面，
+         活卡退成底牌且按钮跟着消失 */
+      if (supDead[0] || supDead[1]) return;
       /* 正在回弹/绕回时按住：先落到动画终点，手指不许落空 */
       if (supAnimating) supSettleNow();
       supW = supDeck.clientWidth || supW || 1;
@@ -2574,6 +2577,10 @@ const SETTINGS_JS = `
   var keepRow = document.getElementById("st-keep");
   var keepSw = document.getElementById("st-sw-keep");
   var keepS = document.getElementById("st-keep-s");
+  /* 点了「授权」但系统页结果还没回来：此时开关原本是关的，
+     回调如果仍是关，说明用户点了「不允许」，要照样给出拒绝提示。 */
+  var keepAsk = false;
+  window.__wowKeepAsk = function () { keepAsk = true; };
 
   function renderKeep() {
     setSw(keepSw, keepOn);
@@ -2584,11 +2591,13 @@ const SETTINGS_JS = `
   window.__wowKeepChanged = function (on) {
     var was = keepOn;
     keepOn = !!on;
+    var denied = !keepOn && (was || keepAsk);
+    keepAsk = false;
     try { localStorage.setItem(KKEY, keepOn ? "1" : "0"); } catch (e) {}
     backupSettings();
     renderKeep();
     if (keepOn && !was) toast(tr("toast_keep_on"));
-    if (!keepOn && was) toast(tr("toast_keep_denied"));
+    if (denied) toast(tr("toast_keep_denied"));
     if (window.__wowObPerms) window.__wowObPerms();
   };
   if (keepRow) {
@@ -2596,7 +2605,8 @@ const SETTINGS_JS = `
       var want = !keepOn;
       var r = native("setKeepAwake", want);
       if (r === null) { toast(tr("toast_keep_desktop")); return; }
-      if (r === "pending") return;
+      if (r === "pending") { keepAsk = true; return; }
+      keepAsk = false;
       keepOn = want;
       try { localStorage.setItem(KKEY, want ? "1" : "0"); } catch (e) {}
       backupSettings();
@@ -3852,6 +3862,7 @@ const ONBOARDING_JS = `
       /* denied / pending 表示系统弹窗尚未确认，保持「授权」按钮可见，
          等原生 onRequestPermissionsResult / checkKeepExempt 回调刷新 */
       var r = kind === "notify" ? native("setNotify", true) : native("setKeepAwake", true);
+      if (r === "pending" && window.__wowKeepAsk) window.__wowKeepAsk();
       if (r === "on" || r === null) renderPerms();
     });
   }
@@ -3887,6 +3898,9 @@ const ONBOARDING_JS = `
     try { p = parseInt(localStorage.getItem(PAGE) || "0", 10) || 0; } catch (e) {}
     page = Math.max(0, Math.min(slides.length - 1, p));
     layer.hidden = false;
+    /* finish 时注销了回调；从设置页「重看引导」时重新挂上，
+       否则权限授权回来不会刷新引导页上的按钮与「已开启」徽章 */
+    window.__wowObPerms = renderPerms;
     render();
     renderChoices();
     renderPerms();
