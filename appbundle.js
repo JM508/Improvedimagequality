@@ -1108,6 +1108,36 @@ const SETTINGS_HTML = (aboutList) => `
                stroke="currentColor" stroke-width="2.2" stroke-linecap="round"
                stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 13l4 4L19 7"/></svg>
         </button>
+        <button type="button" class="st-row st-lang-row" data-lang="ru">
+          <span class="st-row-t">Русский</span>
+          <svg class="st-lang-tick" viewBox="0 0 24 24" width="20" height="20" fill="none"
+               stroke="currentColor" stroke-width="2.2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 13l4 4L19 7"/></svg>
+        </button>
+        <button type="button" class="st-row st-lang-row" data-lang="fr">
+          <span class="st-row-t">Français</span>
+          <svg class="st-lang-tick" viewBox="0 0 24 24" width="20" height="20" fill="none"
+               stroke="currentColor" stroke-width="2.2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 13l4 4L19 7"/></svg>
+        </button>
+        <button type="button" class="st-row st-lang-row" data-lang="pt">
+          <span class="st-row-t">Português</span>
+          <svg class="st-lang-tick" viewBox="0 0 24 24" width="20" height="20" fill="none"
+               stroke="currentColor" stroke-width="2.2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 13l4 4L19 7"/></svg>
+        </button>
+        <button type="button" class="st-row st-lang-row" data-lang="vi">
+          <span class="st-row-t">Tiếng Việt</span>
+          <svg class="st-lang-tick" viewBox="0 0 24 24" width="20" height="20" fill="none"
+               stroke="currentColor" stroke-width="2.2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 13l4 4L19 7"/></svg>
+        </button>
+        <button type="button" class="st-row st-lang-row" data-lang="id">
+          <span class="st-row-t">Bahasa Indonesia</span>
+          <svg class="st-lang-tick" viewBox="0 0 24 24" width="20" height="20" fill="none"
+               stroke="currentColor" stroke-width="2.2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 13l4 4L19 7"/></svg>
+        </button>
       </div>
       <p class="st-lang-note" id="st-lang-note" hidden>
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none"
@@ -2001,7 +2031,8 @@ const SETTINGS_JS = `
      i18n 运行时在页面头部，window.__wowI18n 一定已就绪。 */
   var LANG_LABELS = {
     follow: "跟随系统", "zh-CN": "简体中文", "zh-TW": "繁體中文",
-    en: "English", ja: "日本語", es: "Español", hi: "हिन्दी"
+    en: "English", ja: "日本語", es: "Español", hi: "हिन्दी",
+    ru: "Русский", fr: "Français", pt: "Português", vi: "Tiếng Việt", id: "Bahasa Indonesia"
   };
   function i18n() { return window.__wowI18n; }
   function renderLang() {
@@ -3493,7 +3524,7 @@ function main() {
   const up = path.join(OUT, "tools", "upscale");
   fs.mkdirSync(up, { recursive: true });
   fs.writeFileSync(path.join(up, "index.html"), page(), "utf8");
-  /* 原生层 Toast / 保存结果 / 通知 / 更新错误提示的六语字典，跟着应用包一起进 assets。
+  /* 原生层 Toast / 保存结果 / 通知 / 更新错误提示的十一语字典，跟着应用包一起进 assets。
      语言代码与别名和前端 i18n-data.js 完全一致，避免原生与页面显示不同语言。 */
   fs.writeFileSync(path.join(OUT, "l10n_native.json"),
     JSON.stringify({ alias: LANG_ALIAS, dict: NATIVE_I18N }), "utf8");

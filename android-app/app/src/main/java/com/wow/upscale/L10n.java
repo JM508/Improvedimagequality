@@ -8,7 +8,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
-/* 原生层用户可见提示的六语运行时。
+/* 原生层用户可见提示的十一语运行时。
    字典由 appbundle.js 从 native-i18n-data.js 生成到 assets/l10n_native.json，
    语言代码与别名和前端 i18n-data.js 完全一致。
 

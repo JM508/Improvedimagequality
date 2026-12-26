@@ -158,10 +158,10 @@ if (m) {
 /* 7. 多语言与 localizeTools 生成一致性 */
 const { I18N, LANG_ALIAS } = requireUncached(path.join(ROOT, "i18n-data.js"));
 const langs = Object.keys(I18N);
-ok("六语齐备", langs.length === 6);
+ok("十一语齐备", langs.length === 11);
 const keyCounts = langs.map((l) => Object.keys(I18N[l]).length);
-ok(`六语键数一致 (${keyCounts.join("/")})`, new Set(keyCounts).size === 1);
-ok("LANG_ALIAS 覆盖六语", langs.every((l) => Object.values(LANG_ALIAS).includes(l)));
+ok(`十一语键数一致 (${keyCounts.join("/")})`, new Set(keyCounts).size === 1);
+ok("LANG_ALIAS 覆盖十一语", langs.every((l) => Object.values(LANG_ALIAS).includes(l)));
 const { localizeTools } = requireUncached(path.join(ROOT, "localize-tools.js"));
 let localized = "";
 try { localized = localizeTools(tools); } catch (e) { fails.push("localizeTools: " + e.message); }
@@ -177,7 +177,7 @@ ok("E2 清旧包覆盖同版本残留与不可解析残包",
   java.includes("return pruneOldApks(true).toString();")
   && java.includes("if (code == local && !includeSame) continue;")
   && !java.includes("if (code < 0 || code >= local) continue;"));
-ok("E3 清旧包无残留时给出六语提示",
+ok("E3 清旧包无残留时给出十一语提示",
   bundle.includes('tr("toast_no_apk")')
   && langs.every((l) => typeof I18N[l].toast_no_apk === "string"));
 ok("E4 性能设置对象不被推理脚本覆盖",
@@ -191,13 +191,13 @@ ok("E5 确认弹窗文案全走字典",
   && bundle.includes('confirmAsk(tr("hist_clear_title"), tr("hist_clear_msg"), tr("hist_yes"), tr("hist_no"))')
   && !/confirmAsk\("/.test(bundle));
 
-/* 8b. 类别 F：原生层用户可见提示六语 */
+/* 8b. 类别 F：原生层用户可见提示十一语 */
 const { NATIVE_I18N: ni18n } = requireUncached(path.join(ROOT, "native-i18n-data.js"));
 const nLangs = Object.keys(ni18n);
 const nKeys = Object.keys(ni18n["zh-CN"]);
 const nPh = (s) => (s.match(/\{[a-z]+\}/g) || []).sort().join(",");
-ok("F1 原生字典六语齐备且键与占位符一致",
-  nLangs.length === 6
+ok("F1 原生字典十一语齐备且键与占位符一致",
+  nLangs.length === 11
   && langs.every((l) => ni18n[l] && Object.keys(ni18n[l]).length === nKeys.length
     && nKeys.every((k) => k in ni18n[l]
       && nPh(ni18n[l][k]) === nPh(ni18n["zh-CN"][k]))));
@@ -229,12 +229,18 @@ ok("F3 原生用户可见文案无硬编码中文",
 ok("F4 构建产出原生语言包并在启动时初始化",
   bundle.includes("l10n_native.json") && bundle.includes("NATIVE_I18N")
   && l10nSrc.includes("js_settings_backup") && java.includes("L10n.init(this)"));
-ok("G1 支持开发页右上角感谢名单入口与六语齐备",
+ok("G1 支持开发页右上角感谢名单入口与十一语齐备",
   bundle.includes('id="st-go-thanks"') && bundle.includes(">" + I18N["zh-CN"].thanks_list + "<")
   && bundle.includes('id="st-thanks-list"') && bundle.includes("function renderThanks")
   && bundle.includes("var THANKS = ")
   && ["thanks_list", "thanks_desc", "thanks_empty"].every((k) =>
     langs.every((l) => typeof I18N[l][k] === "string" && I18N[l][k].trim().length > 0)));
+const langLabels = (bundle.match(/var LANG_LABELS = \{[\s\S]*?\};/) || [""])[0];
+ok("G2 语言页按钮与字典语言一一对应",
+  new Set([...bundle.matchAll(/class="st-row st-lang-row" data-lang="([^"]+)"/g)].map((m) => m[1]))
+    .size === langs.length + 1
+  && langs.every((l) => bundle.includes('data-lang="' + l + '"')
+    && (langLabels.includes('"' + l + '":') || new RegExp("\\b" + l + ":").test(langLabels))));
 
 /* 8. diag-sync.mjs 纯函数与成功/失败路径 */
 const src = sync.split("main().catch(")[0]
@@ -266,8 +272,11 @@ function mockFetch({ issues, commentStatus = 200, patchStatus = 200, createStatu
     calls.push({ method, url: u, signal: init.signal });
     let status = 200, data = null;
     if (u.includes("/diag_reports?synced_at")) {
+      /* 相对当前时间生成 +08:00 时间戳，避免测试随时间推移而语义漂移 */
+      const now = new Date(Date.now() - 60 * 1000);
+      const ts = new Date(now.getTime() + 8 * 3600 * 1000).toISOString().replace("T", " ").replace("Z", "");
       data = [{ id: 1, level: "ERROR", tag: "Update", msg: "timeout", vc: 47, ver: "2.5",
-        ts: "2026-12-25 10:00:00.000", created_at: "2026-12-25T02:00:00Z", model: "m", os: "o" }];
+        ts, created_at: now.toISOString(), model: "m", os: "o" }];
     } else if (u.includes("/issues?state=all")) data = issues;
     else if (u.includes("/labels")) status = 422;
     else if (u.includes("/issues/") && u.includes("/comments")) { status = commentStatus; data = {}; }
