@@ -251,6 +251,7 @@ ok("G3 首次启动引导页三页与十一语齐备",
   && [0, 1, 2].every((i) => genHtml.includes('data-ob="' + i + '"'))
   && genHtml.includes('wow.upscale.onboarded') && genHtml.includes('id="st-replay-ob"')
   && bundle.includes('"wow.upscale.onboarded"')
+  && genHtml.includes('var LANGS = ["follow",')
   && obKeys.every((k) => langs.every((l) => typeof I18N[l][k] === "string" && I18N[l][k].trim().length > 0))
   && obKeys.every((k) => genHtml.includes(I18N["zh-CN"][k])));
 
