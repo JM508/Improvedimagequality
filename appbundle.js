@@ -58,6 +58,11 @@ const LANG_LABELS = {
   ru: "Русский", fr: "Français", pt: "Português", vi: "Tiếng Việt", id: "Bahasa Indonesia"
 };
 
+/* 引导页首屏图标：与应用 launcher 图标完全一致（原子形 logo），
+   以 data URI 内联进生成包，避免 WebView 虚拟域名多一次资源请求。 */
+const OB_ICON = "data:image/png;base64," +
+  fs.readFileSync(path.join(SRC, "ob-icon.png")).toString("base64");
+
 function must(cond, msg) {
   if (!cond) throw new Error(msg);
 }
@@ -795,10 +800,9 @@ const ONBOARDING_CSS = `
 .ob-slide.is-left { transform: translateX(-26px); }
 .ob-logo {
   width: 108px; height: 108px; border-radius: 28px;
-  display: flex; align-items: center; justify-content: center;
-  box-shadow: 0 14px 36px var(--accent-soft);
+  display: block; object-fit: contain;
+  box-shadow: 0 14px 36px rgba(44, 46, 58, .28);
 }
-.ob-logo svg { width: 96px; height: 96px; }
 .ob-h1 {
   margin: 0; font-size: 27px; font-weight: 700; letter-spacing: .4px;
   color: var(--text); line-height: 1.3;
@@ -907,15 +911,7 @@ const ONBOARDING_HTML = `
   <div class="ob-blob" aria-hidden="true"><i></i><i></i><i></i></div>
   <div class="ob-pages" id="ob-pages">
     <section class="ob-slide is-active" data-ob="0">
-      <div class="ob-logo" aria-hidden="true">
-        <svg viewBox="0 0 120 120" fill="none">
-          <rect x="8" y="8" width="104" height="104" rx="26" fill="var(--accent)"/>
-          <rect x="24" y="30" width="72" height="60" rx="10" fill="#ffffff" fill-opacity=".94"/>
-          <path d="M32 78l17-19 13 14 10-11 16 16z" fill="var(--accent)" fill-opacity=".85"/>
-          <circle cx="46" cy="47" r="6" fill="var(--accent)" fill-opacity=".55"/>
-          <path d="M94 12l3.2 8.8L106 24l-8.8 3.2L94 36l-3.2-8.8L82 24l8.8-3.2z" fill="#ffffff"/>
-        </svg>
-      </div>
+      <img class="ob-logo" src="${OB_ICON}" alt="" aria-hidden="true">
       <h1 class="ob-h1">欢迎使用画质提升</h1>
       <p class="ob-sub">把模糊的照片，变得更清晰</p>
       <p class="ob-ver" id="ob-ver" hidden></p>

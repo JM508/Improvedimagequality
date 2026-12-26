@@ -260,6 +260,9 @@ ok("G4 首次启动引导页文案跟随系统语言",
   && java.includes("public String getSystemLang()")
   && genHtml.includes("applyStatic")
   && genHtml.includes('id="ob-layer"'));
+ok("G5 引导页首屏图标与 launcher 原图标一致",
+  genHtml.includes('<img class="ob-logo" src="data:image/png;base64,'
+    + fs.readFileSync("_appsrc/ob-icon.png").toString("base64") + '"'));
 
 /* 8. diag-sync.mjs 纯函数与成功/失败路径 */
 const src = sync.split("main().catch(")[0]
