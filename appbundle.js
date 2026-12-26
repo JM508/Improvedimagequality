@@ -2514,6 +2514,7 @@ const SETTINGS_JS = `
       backupSettings();
       renderNotif();
     }
+    if (window.__wowObPerms) window.__wowObPerms();
   };
 
   function renderNotif() {
@@ -2585,6 +2586,7 @@ const SETTINGS_JS = `
     backupSettings();
     renderKeep();
     if (!keepOn && was) toast(tr("toast_keep_denied"));
+    if (window.__wowObPerms) window.__wowObPerms();
   };
   if (keepRow) {
     keepRow.addEventListener("click", function () {
@@ -3843,11 +3845,13 @@ const ONBOARDING_JS = `
       var b = e.target && e.target.closest ? e.target.closest("[data-ob-perm]") : null;
       if (!b) return;
       var kind = b.getAttribute("data-ob-perm");
-      if (kind === "notify") native("setNotify", true);
-      else if (kind === "awake") native("setKeepAwake", true);
-      renderPerms();
+      /* denied / pending 表示系统弹窗尚未确认，保持「授权」按钮可见，
+         等原生 onRequestPermissionsResult / checkKeepExempt 回调刷新 */
+      var r = kind === "notify" ? native("setNotify", true) : native("setKeepAwake", true);
+      if (r === "on" || r === null) renderPerms();
     });
   }
+  window.__wowObPerms = renderPerms;
 
   function render() {
     for (var i = 0; i < slides.length; i++) {
@@ -3870,6 +3874,7 @@ const ONBOARDING_JS = `
       localStorage.removeItem(PAGE);
     } catch (e) {}
     try { if (window.__wowBackupSettings) window.__wowBackupSettings(); } catch (e) {}
+    window.__wowObPerms = null;
     layer.classList.add("is-out");
     setTimeout(function () { layer.hidden = true; layer.classList.remove("is-out"); }, 240);
   }

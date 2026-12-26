@@ -285,10 +285,16 @@ ok("G8 引导页权限准备页复用原生通知与后台运行桥",
   && genHtml.includes("画质提升只用下面这几项系统授权") && !genHtml.includes("云析")
   && genHtml.includes('native("setNotify", true)')
   && genHtml.includes('native("setKeepAwake", true)')
+  && genHtml.includes("window.__wowObPerms = renderPerms")
+  && genHtml.includes('if (r === "on" || r === null) renderPerms();')
+  && (genHtml.match(/if \(window\.__wowObPerms\) window\.__wowObPerms\(\);/g) || []).length === 2
   && java.includes("public boolean getNotify()")
   && java.includes("public String setNotify(boolean on)")
   && java.includes("public boolean getKeepAwake()")
-  && java.includes("public String setKeepAwake(boolean on)"));
+  && java.includes("public String setKeepAwake(boolean on)")
+  && /if \(!canNotify\(\)\) \{\s*\/\*[\s\S]{0,220}?putBoolean\(K_NOTIF, false\)/.test(java)
+  && java.includes('return "pending";')
+  && java.includes('window.__wowKeepChanged&&window.__wowKeepChanged('));
 /* 生成页内联脚本必须是合法 JS：模板字符串里的反斜杠会被吞掉，
    只查 appbundle.js 语法抓不到生成后坏掉的正则等字面量。 */
 const genScripts = [...genHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);

@@ -1625,8 +1625,10 @@ public class MainActivity extends Activity {
         cancelNotif();
         return "off";
       }
-      prefs().edit().putBoolean(K_NOTIF, true).apply();
       if (!canNotify()) {
+        /* 系统权限还没给：先别把开关写成开，等 onRequestPermissionsResult
+           按真实结果落盘并回调页面，避免弹窗期间页面提前显示「已开启」 */
+        prefs().edit().putBoolean(K_NOTIF, false).apply();
         if (Build.VERSION.SDK_INT >= 33) {
           runOnUiThread(new Runnable() {
             @Override
@@ -1637,6 +1639,7 @@ public class MainActivity extends Activity {
         }
         return "denied";
       }
+      prefs().edit().putBoolean(K_NOTIF, true).apply();
       return "on";
     }
 
@@ -1662,15 +1665,27 @@ public class MainActivity extends Activity {
 
     @JavascriptInterface
     public String setKeepAwake(boolean on) {
-      prefs().edit().putBoolean(K_KEEP, on).apply();
-      applyKeepAwake();
-      if (on) {
-        askBatteryExempt();
-      } else {
+      if (!on) {
+        prefs().edit().putBoolean(K_KEEP, false).apply();
+        applyKeepAwake();
         keepAwaiting = false;
         keepLeft = false;
+        return "off";
       }
-      return on ? "on" : "off";
+      if (!batteryExempt()) {
+        /* 先去系统页确认豁免，回来由 checkKeepExempt 再落盘开关并持锁，
+           避免用户还没确认就显示「已加入白名单」 */
+        askBatteryExempt();
+        if (batteryExempt()) {
+          prefs().edit().putBoolean(K_KEEP, true).apply();
+          applyKeepAwake();
+          return "on";
+        }
+        return "pending";
+      }
+      prefs().edit().putBoolean(K_KEEP, true).apply();
+      applyKeepAwake();
+      return "on";
     }
 
     /* 主题色：动态色彩走系统从壁纸生成的那整套色板（Android 12 起），
@@ -3284,11 +3299,12 @@ public class MainActivity extends Activity {
     if (!force && !keepLeft) return;
     keepAwaiting = false;
     keepLeft = false;
-    if (batteryExempt()) return;
-    prefs().edit().putBoolean(K_KEEP, false).apply();
-    releaseKeepAwake();
+    boolean ok = batteryExempt();
+    prefs().edit().putBoolean(K_KEEP, ok).apply();
+    applyKeepAwake();
     if (web != null) {
-      web.evaluateJavascript("window.__wowKeepChanged&&window.__wowKeepChanged(false)", null);
+      web.evaluateJavascript("window.__wowKeepChanged&&window.__wowKeepChanged("
+          + (ok ? "true" : "false") + ")", null);
     }
   }
 
