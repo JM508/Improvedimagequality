@@ -873,6 +873,16 @@ const ONBOARDING_CSS = `
 .ob-card p {
   margin: 0; font-size: 12.8px; line-height: 1.7; color: var(--secondary);
 }
+.ob-perm { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ob-perm-t { margin: 0 0 4px; font-size: 14.5px; font-weight: 650; color: var(--text); }
+.ob-perm-b {
+  flex: 0 0 auto; border: 1px solid var(--accent); border-radius: 999px;
+  padding: 7px 14px; background: var(--accent-soft); color: var(--accent);
+  font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.ob-perm-b.is-done {
+  border-color: var(--border); background: var(--tertiary); color: var(--secondary);
+}
 .ob-group { display: flex; flex-direction: column; gap: 8px; }
 .ob-group-t { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
 .ob-lang-grid {
@@ -988,6 +998,29 @@ const ONBOARDING_HTML = `
       </div>
     </section>
     <section class="ob-slide" data-ob="2">
+      <div class="ob-scroll">
+        <h2 class="ob-h2">权限准备</h2>
+        <p class="ob-sub">以下权限按需使用，可随时在设置中关闭</p>
+        <article class="ob-card ob-perm">
+          <div>
+            <h3 class="ob-perm-t">通知权限</h3>
+            <p>显示处理进度与完成提醒</p>
+          </div>
+          <button type="button" class="ob-perm-b" data-ob-perm="notify">开启</button>
+        </article>
+        <article class="ob-card ob-perm">
+          <div>
+            <h3 class="ob-perm-t">后台运行</h3>
+            <p>锁屏后继续处理大图，避免中断</p>
+          </div>
+          <button type="button" class="ob-perm-b" data-ob-perm="awake">开启</button>
+        </article>
+        <article class="ob-card">
+          <p>无需存储权限：选图与保存走系统文件选择器</p>
+        </article>
+      </div>
+    </section>
+    <section class="ob-slide" data-ob="3">
       <div class="ob-scroll">
         <h2 class="ob-h2">最后一步</h2>
         <p class="ob-sub">挑好语言和外观，马上开始</p>
@@ -3665,8 +3698,9 @@ const SETTINGS_JS = `
 `;
 
 /* 首次启动引导页逻辑：标记存在 localStorage 并镜像到原生偏好，
-   三页切换、圆点指示器、触摸滑动、语言与外观即时生效。
-   不申请任何系统权限：本应用选图走 SAF，引导页聚焦功能与隐私说明。 */
+   欢迎 / 了解 / 权限准备 / 语言外观，圆点与触摸滑动，即时生效。
+   权限准备只在安卓原生包出现：选图走 SAF，无需存储权限，
+   通知与后台运行按需开启，不阻断进入应用。 */
 const ONBOARDING_JS = `
 (function () {
   "use strict";
@@ -3680,6 +3714,18 @@ const ONBOARDING_JS = `
   var LANGS = ${inlineJson(Object.keys(I18N))};
   var layer = document.getElementById("ob-layer");
   if (!layer) return;
+  /* 桌面/网页版没有原生权限桥，直接移除权限页并重排页码，保持三页 */
+  var permSlide = null;
+  (function () {
+    var hasBridge = false;
+    try { hasBridge = !!(window.WowNative && typeof window.WowNative.getNotify === "function"); }
+    catch (e) {}
+    if (hasBridge) { permSlide = layer.querySelector('[data-ob="2"]'); return; }
+    var perm = layer.querySelector('[data-ob="2"]');
+    if (perm && perm.parentNode) perm.parentNode.removeChild(perm);
+    var rest = layer.querySelectorAll(".ob-slide");
+    for (var i = 0; i < rest.length; i++) rest[i].setAttribute("data-ob", String(i));
+  })();
   var slides = layer.querySelectorAll(".ob-slide");
   var dots = document.getElementById("ob-dots");
   var prev = document.getElementById("ob-prev");
@@ -3735,6 +3781,29 @@ const ONBOARDING_JS = `
     }
   }
 
+  function renderPerms() {
+    if (!permSlide) return;
+    var items = permSlide.querySelectorAll("[data-ob-perm]");
+    for (var i = 0; i < items.length; i++) {
+      var b = items[i];
+      var kind = b.getAttribute("data-ob-perm");
+      var on = native(kind === "notify" ? "getNotify" : "getKeepAwake") === true;
+      b.textContent = on ? tr("ob_perm_done") : tr("ob_perm_on");
+      b.classList.toggle("is-done", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    }
+  }
+  if (permSlide) {
+    permSlide.addEventListener("click", function (e) {
+      var b = e.target && e.target.closest ? e.target.closest("[data-ob-perm]") : null;
+      if (!b) return;
+      var kind = b.getAttribute("data-ob-perm");
+      if (kind === "notify") native("setNotify", true);
+      else if (kind === "awake") native("setKeepAwake", true);
+      renderPerms();
+    });
+  }
+
   function render() {
     for (var i = 0; i < slides.length; i++) {
       slides[i].classList.toggle("is-active", i === page);
@@ -3766,6 +3835,7 @@ const ONBOARDING_JS = `
     layer.hidden = false;
     render();
     renderChoices();
+    renderPerms();
   }
   window.__wowOnboarding = { show: show };
 
