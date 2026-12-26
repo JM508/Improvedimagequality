@@ -1203,7 +1203,7 @@ const SETTINGS_HTML = (aboutList) => `
         <div class="st-row" id="st-keep">
           <span class="st-row-t is-col">
             <span>锁屏后保持画质提升</span>
-            <span class="st-row-s" id="st-keep-s">开启后下载时获取 WakeLock 维持网络，并可加入「忽略电池优化」白名单</span>
+            <span class="st-row-s" id="st-keep-s">把画质提升加入「忽略电池优化」白名单，锁屏或切到后台后处理大图不会被系统冻结（推荐开启）。</span>
           </span>
           <button type="button" class="st-sw" id="st-sw-keep" role="switch"
                   aria-checked="false" aria-label="锁屏后保持画质提升"><span class="st-sw-k"></span></button>
@@ -2573,9 +2573,11 @@ const SETTINGS_JS = `
   if (typeof nativeKeep === "boolean") keepOn = nativeKeep;
   var keepRow = document.getElementById("st-keep");
   var keepSw = document.getElementById("st-sw-keep");
+  var keepS = document.getElementById("st-keep-s");
 
   function renderKeep() {
     setSw(keepSw, keepOn);
+    if (keepS) keepS.textContent = tr("keep_s");
   }
   /* 系统页里点了「不允许」直接返回：原生撤掉开关和锁后回调这里，
      页面跟着拨回关闭，并说明一句为什么没开成。 */
@@ -2585,6 +2587,7 @@ const SETTINGS_JS = `
     try { localStorage.setItem(KKEY, keepOn ? "1" : "0"); } catch (e) {}
     backupSettings();
     renderKeep();
+    if (keepOn && !was) toast(tr("toast_keep_on"));
     if (!keepOn && was) toast(tr("toast_keep_denied"));
     if (window.__wowObPerms) window.__wowObPerms();
   };
@@ -2593,6 +2596,7 @@ const SETTINGS_JS = `
       var want = !keepOn;
       var r = native("setKeepAwake", want);
       if (r === null) { toast(tr("toast_keep_desktop")); return; }
+      if (r === "pending") return;
       keepOn = want;
       try { localStorage.setItem(KKEY, want ? "1" : "0"); } catch (e) {}
       backupSettings();

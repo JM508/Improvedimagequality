@@ -295,6 +295,11 @@ ok("G8 引导页权限准备页复用原生通知与后台运行桥",
   && /if \(!canNotify\(\)\) \{\s*\/\*[\s\S]{0,220}?putBoolean\(K_NOTIF, false\)/.test(java)
   && java.includes('return "pending";')
   && java.includes('window.__wowKeepChanged&&window.__wowKeepChanged('));
+ok("G9 设置页与引导页权限文案及状态同步",
+  langs.every((l) => I18N[l].keep_s === I18N[l].ob_perm_awake_s)
+  && genHtml.includes("if (keepS) keepS.textContent = tr(\"keep_s\");")
+  && genHtml.includes('if (r === "pending") return;')
+  && genHtml.includes('if (keepOn && !was) toast(tr("toast_keep_on"));'));
 /* 生成页内联脚本必须是合法 JS：模板字符串里的反斜杠会被吞掉，
    只查 appbundle.js 语法抓不到生成后坏掉的正则等字面量。 */
 const genScripts = [...genHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
