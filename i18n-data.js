@@ -274,6 +274,10 @@ const I18N = {
     ob_ready_theme: "外观",
     ob_replay: "重新查看引导页",
     ob_replay_s: "再次浏览欢迎、说明与初始设置",
+    ob_website: "网页版",
+    ob_line1: "线路一",
+    ob_line2: "线路二",
+    ob_wasm_warn: "网页版受浏览器限制，只能用 WASM 慢速推理和基础功能",
   },
 
   "zh-TW": {
@@ -548,6 +552,10 @@ const I18N = {
     ob_ready_theme: "外觀",
     ob_replay: "重新查看引導頁",
     ob_replay_s: "再次瀏覽歡迎、說明與初始設定",
+    ob_website: "網頁版",
+    ob_line1: "線路一",
+    ob_line2: "線路二",
+    ob_wasm_warn: "網頁版受瀏覽器限制，只能用 WASM 慢速推理和基礎功能",
   },
 
   en: {
@@ -822,6 +830,10 @@ const I18N = {
     ob_ready_theme: "Appearance",
     ob_replay: "Replay onboarding",
     ob_replay_s: "View the welcome, guide and initial setup again",
+    ob_website: "Web app",
+    ob_line1: "Route 1",
+    ob_line2: "Route 2",
+    ob_wasm_warn: "Browser restrictions limit the web app to slow WASM inference and basic features.",
   },
 
   ja: {
@@ -1096,6 +1108,10 @@ const I18N = {
     ob_ready_theme: "外観",
     ob_replay: "ガイドを再表示",
     ob_replay_s: "ようこそ画面・説明・初期設定をもう一度見る",
+    ob_website: "Web 版",
+    ob_line1: "回線 1",
+    ob_line2: "回線 2",
+    ob_wasm_warn: "ブラウザの制限により、Web 版では遅い WASM 推論と基本機能のみ利用できます。",
   },
 
   es: {
@@ -1370,6 +1386,10 @@ const I18N = {
     ob_ready_theme: "Apariencia",
     ob_replay: "Volver a ver la guía",
     ob_replay_s: "Revisar de nuevo la bienvenida, las instrucciones y la configuración inicial",
+    ob_website: "Aplicación web",
+    ob_line1: "Línea 1",
+    ob_line2: "Línea 2",
+    ob_wasm_warn: "Por las restricciones del navegador, la versión web solo admite inferencia WASM lenta y funciones básicas.",
   },
 
   hi: {
@@ -1644,6 +1664,10 @@ const I18N = {
     ob_ready_theme: "रूप",
     ob_replay: "गाइड फिर देखें",
     ob_replay_s: "स्वागत, निर्देश और प्रारंभिक सेटअप फिर से देखें",
+    ob_website: "वेब ऐप",
+    ob_line1: "मार्ग 1",
+    ob_line2: "मार्ग 2",
+    ob_wasm_warn: "ब्राउज़र की सीमाओं के कारण वेब संस्करण केवल धीमी WASM इन्फ़ेरेंस और बुनियादी सुविधाएँ देता है।",
   }
 ,
   "ru": {
@@ -1910,6 +1934,10 @@ const I18N = {
     ob_ready_theme: "Оформление",
     ob_replay: "Показать гид снова",
     ob_replay_s: "Повторно просмотреть приветствие, инструкции и начальную настройку",
+    ob_website: "Веб-версия",
+    ob_line1: "Канал 1",
+    ob_line2: "Канал 2",
+    ob_wasm_warn: "Из-за ограничений браузера веб-версия поддерживает только медленный вывод WASM и базовые функции.",
   },
   "fr": {
     app_title: "Amélioration d'image",
@@ -2175,6 +2203,10 @@ const I18N = {
     ob_ready_theme: "Apparence",
     ob_replay: "Revoir l'introduction",
     ob_replay_s: "Revoir l'accueil, les instructions et la configuration initiale",
+    ob_website: "Application web",
+    ob_line1: "Ligne 1",
+    ob_line2: "Ligne 2",
+    ob_wasm_warn: "En raison des restrictions du navigateur, la version web ne propose qu'une inférence WASM lente et les fonctions de base.",
   },
   "pt": {
     app_title: "Melhoria de Imagem",
@@ -2440,6 +2472,10 @@ const I18N = {
     ob_ready_theme: "Aparência",
     ob_replay: "Rever o guia inicial",
     ob_replay_s: "Rever a boas-vindas, as instruções e a configuração inicial",
+    ob_website: "Aplicativo web",
+    ob_line1: "Linha 1",
+    ob_line2: "Linha 2",
+    ob_wasm_warn: "Por limitações do navegador, a versão web oferece apenas inferência WASM lenta e funções básicas.",
   },
   "vi": {
     app_title: "Tăng chất lượng hình ảnh",
@@ -2705,6 +2741,10 @@ const I18N = {
     ob_ready_theme: "Giao diện",
     ob_replay: "Xem lại hướng dẫn",
     ob_replay_s: "Xem lại trang chào mừng, hướng dẫn và thiết lập ban đầu",
+    ob_website: "Ứng dụng web",
+    ob_line1: "Đường 1",
+    ob_line2: "Đường 2",
+    ob_wasm_warn: "Do giới hạn của trình duyệt, phiên bản web chỉ hỗ trợ suy luận WASM chậm và các tính năng cơ bản.",
   },
   "id": {
     app_title: "Peningkatan Kualitas Gambar",
@@ -2970,6 +3010,10 @@ const I18N = {
     ob_ready_theme: "Tampilan",
     ob_replay: "Lihat lagi panduan",
     ob_replay_s: "Tinjau ulang sambutan, petunjuk, dan pengaturan awal",
+    ob_website: "Aplikasi web",
+    ob_line1: "Jalur 1",
+    ob_line2: "Jalur 2",
+    ob_wasm_warn: "Karena batasan browser, versi web hanya mendukung inferensi WASM lambat dan fitur dasar.",
   }
 };
 

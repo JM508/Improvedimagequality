@@ -835,6 +835,16 @@ const ONBOARDING_CSS = `
 .ob-link:active { filter: brightness(.96); }
 .ob-link span:first-child { font-size: 14.5px; font-weight: 600; }
 .ob-link-s { font-size: 11.5px; color: var(--secondary); }
+.ob-web {
+  display: flex; flex-direction: column; gap: 8px;
+  width: min(100%, 320px); margin-top: 2px;
+}
+.ob-warn {
+  display: flex; align-items: flex-start; gap: 6px;
+  margin: 2px 0 0; text-align: left;
+  font-size: 11.5px; line-height: 1.5; color: var(--secondary);
+}
+.ob-warn svg { flex: 0 0 auto; color: #d98a1b; margin-top: 1px; }
 .ob-scroll {
   width: min(100%, 420px); max-height: 100%; overflow-y: auto;
   display: flex; flex-direction: column; gap: 12px;
@@ -877,7 +887,7 @@ const ONBOARDING_CSS = `
 }
 .ob-bar {
   position: relative; flex: 0 0 auto; min-height: 46px;
-  display: flex; align-items: center; justify-content: space-between;
+  display: flex; align-items: center; justify-content: flex-end;
 }
 .ob-dots {
   position: absolute; left: 50%; transform: translateX(-50%);
@@ -893,6 +903,7 @@ const ONBOARDING_CSS = `
   font-weight: 600; cursor: pointer; padding: 9px 16px;
 }
 .ob-prev {
+  margin-right: auto;
   background: transparent; color: var(--secondary);
 }
 .ob-prev[hidden] { display: none; }
@@ -924,6 +935,26 @@ const ONBOARDING_HTML = `
         <span>开源仓库</span>
         <span class="ob-link-s">查看源码与更新记录</span>
       </button>
+      <div class="ob-web">
+        <p class="ob-group-t">网页版</p>
+        <button type="button" class="ob-link" data-ob-url="https://wow-d9s.pages.dev/tools/upscale/">
+          <span>线路一</span>
+          <span class="ob-link-s">wow-d9s.pages.dev/tools/upscale/</span>
+        </button>
+        <button type="button" class="ob-link" data-ob-url="https://wow-blog.app.workbuddy.host/tools/upscale/">
+          <span>线路二</span>
+          <span class="ob-link-s">wow-blog.app.workbuddy.host/tools/upscale/</span>
+        </button>
+        <p class="ob-warn">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" aria-hidden="true">
+            <path d="M12 3.2L21.2 19.4a1 1 0 0 1-.86 1.5H3.66a1 1 0 0 1-.86-1.5L12 3.2z"
+                  stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+            <path d="M12 9v5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            <circle cx="12" cy="17.3" r="1" fill="currentColor"/>
+          </svg>
+          <span>网页版受浏览器限制，只能用 WASM 慢速推理和基础功能</span>
+        </p>
+      </div>
     </section>
     <section class="ob-slide" data-ob="1">
       <div class="ob-scroll">
@@ -3749,10 +3780,18 @@ const ONBOARDING_JS = `
     window.__wowSetThemeMode(b.getAttribute("data-ob-mode"));
     renderChoices();
   });
-  document.getElementById("ob-repo").addEventListener("click", function () {
-    var r = native("openUrl", GH_URL);
+  function openExternal(url) {
+    if (!url || url.indexOf("https://") !== 0) return;
+    var r = native("openUrl", url);
     if (r !== null && String(r) !== "ok") return;
-    if (r === null) window.open(GH_URL, "_blank");
+    if (r === null) window.open(url, "_blank");
+  }
+  document.getElementById("ob-repo").addEventListener("click", function () {
+    openExternal(GH_URL);
+  });
+  layer.addEventListener("click", function (e) {
+    var b = e.target && e.target.closest ? e.target.closest("[data-ob-url]") : null;
+    if (b) openExternal(b.getAttribute("data-ob-url"));
   });
   layer.addEventListener("touchstart", function (e) {
     if (e.touches && e.touches.length === 1) {

@@ -245,7 +245,8 @@ ok("G2 语言页按钮与字典语言一一对应",
 const obKeys = ["ob_welcome", "ob_subtitle", "ob_ver", "ob_feat_1", "ob_feat_2", "ob_feat_3",
   "ob_repo", "ob_repo_s", "ob_prev", "ob_next", "ob_start", "ob_terms_title", "ob_terms_h1",
   "ob_terms_p1", "ob_terms_h2", "ob_terms_p2", "ob_terms_h3", "ob_terms_p3",
-  "ob_ready_title", "ob_ready_sub", "ob_ready_lang", "ob_ready_theme", "ob_replay", "ob_replay_s"];
+  "ob_ready_title", "ob_ready_sub", "ob_ready_lang", "ob_ready_theme", "ob_replay", "ob_replay_s",
+  "ob_website", "ob_line1", "ob_line2", "ob_wasm_warn"];
 ok("G3 首次启动引导页三页与十一语齐备",
   genHtml.includes('id="ob-layer"') && genHtml.includes('window.__wowOnboarding')
   && [0, 1, 2].every((i) => genHtml.includes('data-ob="' + i + '"'))
@@ -263,6 +264,23 @@ ok("G4 首次启动引导页文案跟随系统语言",
 ok("G5 引导页首屏图标与 launcher 原图标一致",
   genHtml.includes('<img class="ob-logo" src="data:image/png;base64,'
     + fs.readFileSync("_appsrc/ob-icon.png").toString("base64") + '"'));
+ok("G6 引导页首屏网页版双线路、警告提示与右下角下一步",
+  genHtml.includes('data-ob-url="https://wow-d9s.pages.dev/tools/upscale/"')
+  && genHtml.includes('data-ob-url="https://wow-blog.app.workbuddy.host/tools/upscale/"')
+  && genHtml.includes('class="ob-warn"')
+  && genHtml.includes("function openExternal(url)")
+  && /\.ob-bar \{[^}]*justify-content: flex-end;/.test(bundle));
+/* 生成页内联脚本必须是合法 JS：模板字符串里的反斜杠会被吞掉，
+   只查 appbundle.js 语法抓不到生成后坏掉的正则等字面量。 */
+const genScripts = [...genHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+let scriptsOk = genScripts.length > 0;
+for (let i = 0; scriptsOk && i < genScripts.length; i++) {
+  const f = path.join(TMP, "gen-script-" + i + ".js");
+  fs.writeFileSync(f, genScripts[i]);
+  try { execFileSync(process.execPath, ["--check", f], { stdio: "pipe" }); }
+  catch (e) { scriptsOk = false; }
+}
+ok("G7 生成页所有内联脚本语法合法", scriptsOk);
 
 /* 8. diag-sync.mjs 纯函数与成功/失败路径 */
 const src = sync.split("main().catch(")[0]
