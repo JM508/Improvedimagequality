@@ -46,9 +46,17 @@ const SETTING_KEYS = [
   "wow.upscale.perf",
   "wow.upscale.autoUpdate",
   "wow.upscale.autoCleanApk",
-  "wow.upscale.skipVer"
+  "wow.upscale.skipVer",
+  "wow.upscale.onboarded"
 ];
 const SETTING_KEYS_SRC = JSON.stringify(SETTING_KEYS);
+
+/* 语言选择显示名：设置页与首次启动引导页共用一份，新增语言只改这里 */
+const LANG_LABELS = {
+  follow: "跟随系统", "zh-CN": "简体中文", "zh-TW": "繁體中文",
+  en: "English", ja: "日本語", es: "Español", hi: "हिन्दी",
+  ru: "Русский", fr: "Français", pt: "Português", vi: "Tiếng Việt", id: "Bahasa Indonesia"
+};
 
 function must(cond, msg) {
   if (!cond) throw new Error(msg);
@@ -746,6 +754,225 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
 }
 `;
 
+/* 首次启动引导页样式：三页式全屏覆盖，配色全走应用主题变量，自动适配深浅色。
+   流体光斑用径向渐变自带柔边，不依赖硬件模糊，低版本也一致。 */
+const ONBOARDING_CSS = `
+.ob-layer {
+  position: fixed; inset: 0; z-index: 210;
+  display: flex; flex-direction: column;
+  background: var(--page); color: var(--text);
+  padding: calc(var(--sat, env(safe-area-inset-top, 0px)) + 18px) 20px
+           calc(var(--sab, env(safe-area-inset-bottom, 0px)) + 14px);
+  overflow: hidden; transition: opacity .24s ease;
+}
+.ob-layer[hidden] { display: none; }
+.ob-layer.is-out { opacity: 0; pointer-events: none; }
+.ob-blob { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.ob-blob i {
+  position: absolute; display: block; border-radius: 50%;
+  background: radial-gradient(circle, var(--accent-soft) 0%, transparent 70%);
+  animation: ob-float 26s linear infinite;
+}
+.ob-blob i:nth-child(1) { width: 78vw; height: 78vw; top: -24vw; left: -22vw; }
+.ob-blob i:nth-child(2) { width: 64vw; height: 64vw; bottom: -20vw; right: -18vw; animation-delay: -9s; }
+.ob-blob i:nth-child(3) { width: 46vw; height: 46vw; top: 36%; left: 40%; animation-delay: -17s; }
+@keyframes ob-float {
+  0% { transform: translate(0, 0) scale(1); }
+  33% { transform: translate(6vw, -5vw) scale(1.08); }
+  66% { transform: translate(-5vw, 6vw) scale(.96); }
+  100% { transform: translate(0, 0) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) { .ob-blob i { animation: none; } }
+.ob-pages { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.ob-slide {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 14px; text-align: center; padding: 6px 2px 28px;
+  overflow-y: auto; opacity: 0; transform: translateX(26px);
+  transition: opacity .24s ease, transform .24s ease; pointer-events: none;
+}
+.ob-slide.is-active { opacity: 1; transform: none; pointer-events: auto; }
+.ob-slide.is-left { transform: translateX(-26px); }
+.ob-logo {
+  width: 108px; height: 108px; border-radius: 28px;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 14px 36px var(--accent-soft);
+}
+.ob-logo svg { width: 96px; height: 96px; }
+.ob-h1 {
+  margin: 0; font-size: 27px; font-weight: 700; letter-spacing: .4px;
+  color: var(--text); line-height: 1.3;
+}
+.ob-h2 {
+  margin: 0 0 4px; font-size: 22px; font-weight: 700; color: var(--text);
+}
+.ob-sub {
+  margin: 0; font-size: 14.5px; line-height: 1.6; color: var(--secondary);
+}
+.ob-ver {
+  margin: 0; font-size: 12px; color: var(--secondary);
+  padding: 3px 12px; border-radius: 999px;
+  background: var(--entry); border: 1px solid var(--border);
+}
+.ob-ver[hidden] { display: none; }
+.ob-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 4px; }
+.ob-chip {
+  font-size: 12.5px; color: var(--text);
+  padding: 6px 12px; border-radius: 999px;
+  background: var(--entry); border: 1px solid var(--border);
+}
+.ob-link {
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  width: min(100%, 320px); margin-top: 10px; padding: 12px 14px;
+  border-radius: 14px; border: 1px solid var(--border);
+  background: var(--entry); color: var(--text); cursor: pointer;
+  font: inherit; text-align: center;
+}
+.ob-link:active { filter: brightness(.96); }
+.ob-link span:first-child { font-size: 14.5px; font-weight: 600; }
+.ob-link-s { font-size: 11.5px; color: var(--secondary); }
+.ob-scroll {
+  width: min(100%, 420px); max-height: 100%; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 12px;
+  padding: 8px 2px 16px; text-align: left;
+}
+.ob-card {
+  padding: 14px 16px; border-radius: 14px;
+  background: var(--entry); border: 1px solid var(--border);
+}
+.ob-card h3 {
+  margin: 0 0 6px; font-size: 14.5px; font-weight: 650; color: var(--text);
+}
+.ob-card p {
+  margin: 0; font-size: 12.8px; line-height: 1.7; color: var(--secondary);
+}
+.ob-group { display: flex; flex-direction: column; gap: 8px; }
+.ob-group-t { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
+.ob-lang-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+}
+.ob-lang-b {
+  padding: 9px 8px; border-radius: 10px; border: 1px solid var(--border);
+  background: var(--entry); color: var(--text); font: inherit;
+  font-size: 12.5px; cursor: pointer; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.ob-lang-b.is-on {
+  border-color: var(--accent); background: var(--accent-soft);
+  color: var(--accent); font-weight: 600;
+}
+.ob-theme-row { display: flex; gap: 8px; }
+.ob-seg {
+  flex: 1; padding: 10px 6px; border-radius: 10px;
+  border: 1px solid var(--border); background: var(--entry);
+  color: var(--text); font: inherit; font-size: 13px; cursor: pointer;
+}
+.ob-seg.is-on {
+  border-color: var(--accent); background: var(--accent-soft);
+  color: var(--accent); font-weight: 600;
+}
+.ob-bar {
+  position: relative; flex: 0 0 auto; min-height: 46px;
+  display: flex; align-items: center; justify-content: space-between;
+}
+.ob-dots {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 5px;
+}
+.ob-dot {
+  width: 8px; height: 8px; padding: 0; border: 0; border-radius: 999px;
+  background: var(--border); transition: width .2s ease, background .2s ease;
+}
+.ob-dot.is-on { width: 22px; background: var(--accent); }
+.ob-prev, .ob-next {
+  border: 0; border-radius: 999px; font: inherit; font-size: 13.5px;
+  font-weight: 600; cursor: pointer; padding: 9px 16px;
+}
+.ob-prev {
+  background: transparent; color: var(--secondary);
+}
+.ob-prev[hidden] { display: none; }
+.ob-next {
+  background: var(--accent); color: #fff;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.ob-next:active { filter: brightness(.93); }
+`;
+
+/* 首次启动引导页：三页式（欢迎 / 使用与隐私 / 语言与外观），
+   结构参考 YunX 的首次启动引导，文案与交互按画质提升重写；
+   默认 hidden，由 ONBOARDING_JS 按 wow.upscale.onboarded 决定显示。 */
+const ONBOARDING_HTML = `
+<div class="ob-layer" id="ob-layer" hidden>
+  <div class="ob-blob" aria-hidden="true"><i></i><i></i><i></i></div>
+  <div class="ob-pages" id="ob-pages">
+    <section class="ob-slide is-active" data-ob="0">
+      <div class="ob-logo" aria-hidden="true">
+        <svg viewBox="0 0 120 120" fill="none">
+          <rect x="8" y="8" width="104" height="104" rx="26" fill="var(--accent)"/>
+          <rect x="24" y="30" width="72" height="60" rx="10" fill="#ffffff" fill-opacity=".94"/>
+          <path d="M32 78l17-19 13 14 10-11 16 16z" fill="var(--accent)" fill-opacity=".85"/>
+          <circle cx="46" cy="47" r="6" fill="var(--accent)" fill-opacity=".55"/>
+          <path d="M94 12l3.2 8.8L106 24l-8.8 3.2L94 36l-3.2-8.8L82 24l8.8-3.2z" fill="#ffffff"/>
+        </svg>
+      </div>
+      <h1 class="ob-h1">欢迎使用画质提升</h1>
+      <p class="ob-sub">把模糊的照片，变得更清晰</p>
+      <p class="ob-ver" id="ob-ver" hidden></p>
+      <div class="ob-chips">
+        <span class="ob-chip">2× 超分放大</span>
+        <span class="ob-chip">设备端本地推理</span>
+        <span class="ob-chip">11 种界面语言</span>
+      </div>
+      <button type="button" class="ob-link" id="ob-repo">
+        <span>开源仓库</span>
+        <span class="ob-link-s">查看源码与更新记录</span>
+      </button>
+    </section>
+    <section class="ob-slide" data-ob="1">
+      <div class="ob-scroll">
+        <h2 class="ob-h2">开始前请了解</h2>
+        <article class="ob-card">
+          <h3>使用说明</h3>
+          <p>从相册选择图片，挑选模型后开始提升，完成后保存到相册。大图可开启分块计算降低内存占用。</p>
+        </article>
+        <article class="ob-card">
+          <h3>隐私与数据</h3>
+          <p>图片只在你的设备本地处理，不会上传到任何服务器。诊断日志会脱敏后用于排查问题，可在设置中关闭自动上报。</p>
+        </article>
+        <article class="ob-card">
+          <h3>开源协议</h3>
+          <p>本项目开源，仅供个人学习与使用；请遵守开源协议与相关版权规定。</p>
+        </article>
+      </div>
+    </section>
+    <section class="ob-slide" data-ob="2">
+      <div class="ob-scroll">
+        <h2 class="ob-h2">最后一步</h2>
+        <p class="ob-sub">挑好语言和外观，马上开始</p>
+        <div class="ob-group">
+          <p class="ob-group-t" id="ob-lang-title">界面语言</p>
+          <div class="ob-lang-grid" id="ob-lang-grid"></div>
+        </div>
+        <div class="ob-group">
+          <p class="ob-group-t" id="ob-theme-title">外观</p>
+          <div class="ob-theme-row" id="ob-theme-row">
+            <button type="button" class="ob-seg" data-ob-mode="follow">跟随系统</button>
+            <button type="button" class="ob-seg" data-ob-mode="light">浅色</button>
+            <button type="button" class="ob-seg" data-ob-mode="dark">深色</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+  <div class="ob-bar">
+    <button type="button" class="ob-prev" id="ob-prev" aria-label="上一步" hidden>上一步</button>
+    <div class="ob-dots" id="ob-dots"></div>
+    <button type="button" class="ob-next" id="ob-next">下一步</button>
+  </div>
+</div>
+`;
+
 /* 历史记录页：设置里的二级页，从通用设置点进来。
    数据仍由原生存一份，站点版没有这套东西（没有原生存储），整块由脚本判断能力后显示。 */
 const HISTORY_HTML = `
@@ -921,6 +1148,15 @@ const SETTINGS_HTML = (aboutList) => `
           <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
                stroke="currentColor" stroke-width="2" stroke-linecap="round"
                stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 5h5v5"/><path d="M19 5l-8 8"/><path d="M18 13v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
+        </button>
+        <button type="button" class="st-row" id="st-replay-ob">
+          <span class="st-row-t is-col">
+            <span>重新查看引导页</span>
+            <span class="st-row-s">再次浏览欢迎、说明与初始设置</span>
+          </span>
+          <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
+               stroke="currentColor" stroke-width="2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
         </button>
         <button type="button" class="st-row" id="st-go-diag">
           <span class="st-row-t is-col">
@@ -1483,6 +1719,14 @@ const SETTINGS_JS = `
     syncAccent();
     render();
   }
+  /* 供首次启动引导页直接设置外观，走与设置页同一套保存与状态栏同步 */
+  window.__wowSetThemeMode = function (mode) {
+    if (mode === "follow") state.follow = true;
+    else { state.follow = false; state.dark = mode === "dark"; }
+    save();
+    apply();
+  };
+
   /* 系统切深色：跟随模式整页换肤，手动模式只重算状态栏 */
   function onSysChange() {
     if (state.follow) { apply(); return; }
@@ -1619,6 +1863,16 @@ const SETTINGS_JS = `
   });
   document.getElementById("st-go-diag").addEventListener("click", function () {
     push("diag");
+  });
+  /* 重新查看首次启动引导：清掉完成标记并镜像给原生，再关设置层重放 */
+  document.getElementById("st-replay-ob").addEventListener("click", function () {
+    try {
+      localStorage.setItem("wow.upscale.onboarded", "0");
+      localStorage.removeItem("wow.upscale.obPage");
+    } catch (e) {}
+    backupSettings();
+    closeLayer();
+    if (window.__wowOnboarding) window.__wowOnboarding.show();
   });
 
   /* 感谢名单：数据在构建时由 SUPPORTERS 内联，这里只负责渲染与空状态。
@@ -2029,11 +2283,7 @@ const SETTINGS_JS = `
 
   /* 语言：偏好存本机，跟随系统时问原生拿系统语言。
      i18n 运行时在页面头部，window.__wowI18n 一定已就绪。 */
-  var LANG_LABELS = {
-    follow: "跟随系统", "zh-CN": "简体中文", "zh-TW": "繁體中文",
-    en: "English", ja: "日本語", es: "Español", hi: "हिन्दी",
-    ru: "Русский", fr: "Français", pt: "Português", vi: "Tiếng Việt", id: "Bahasa Indonesia"
-  };
+  var LANG_LABELS = ${inlineJson(LANG_LABELS)};
   function i18n() { return window.__wowI18n; }
   function renderLang() {
     if (!i18n()) return;
@@ -3373,6 +3623,166 @@ const SETTINGS_JS = `
 })();
 `;
 
+/* 首次启动引导页逻辑：标记存在 localStorage 并镜像到原生偏好，
+   三页切换、圆点指示器、触摸滑动、语言与外观即时生效。
+   不申请任何系统权限：本应用选图走 SAF，引导页聚焦功能与隐私说明。 */
+const ONBOARDING_JS = `
+(function () {
+  "use strict";
+  var DONE = "wow.upscale.onboarded";
+  var PAGE = "wow.upscale.obPage";
+  var THEME = "wow.upscale.theme";
+  var GH_URL = "https://github.com/JM508/Improvedimagequality";
+  var LABELS = ${inlineJson(LANG_LABELS)};
+  var LANGS = ${inlineJson(Object.keys(I18N))};
+  var layer = document.getElementById("ob-layer");
+  if (!layer) return;
+  var slides = layer.querySelectorAll(".ob-slide");
+  var dots = document.getElementById("ob-dots");
+  var prev = document.getElementById("ob-prev");
+  var next = document.getElementById("ob-next");
+  var grid = document.getElementById("ob-lang-grid");
+  var themeRow = document.getElementById("ob-theme-row");
+  var ver = document.getElementById("ob-ver");
+  var page = 0;
+  var sx = null, sy = null;
+  function tr(k) { var w = window.__wowI18n; return w ? w.t(k) : k; }
+  function i18n() { return window.__wowI18n; }
+  function native(fn, arg) {
+    if (!window.WowNative || typeof window.WowNative[fn] !== "function") return null;
+    try { return arguments.length > 1 ? window.WowNative[fn](arg) : window.WowNative[fn](); }
+    catch (e) { return null; }
+  }
+
+  /* 语言按钮：显示名取自与设置页共用的 LANG_LABELS */
+  for (var li = 0; li < LANGS.length; li++) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "ob-lang-b";
+    b.setAttribute("data-ob-lang", LANGS[li]);
+    b.textContent = LABELS[LANGS[li]] || LANGS[li];
+    grid.appendChild(b);
+  }
+  for (var di = 0; di < slides.length; di++) {
+    var d = document.createElement("button");
+    d.type = "button";
+    d.className = "ob-dot";
+    d.setAttribute("aria-label", "第 " + (di + 1) + " 页");
+    dots.appendChild(d);
+  }
+  var dotEls = dots.querySelectorAll(".ob-dot");
+
+  function renderChoices() {
+    var w = i18n();
+    var cur = w ? w.pref() : "follow";
+    var btns = grid.querySelectorAll(".ob-lang-b");
+    for (var i = 0; i < btns.length; i++) {
+      var on = btns[i].getAttribute("data-ob-lang") === cur;
+      btns[i].classList.toggle("is-on", on);
+      btns[i].setAttribute("aria-pressed", on ? "true" : "false");
+    }
+    var raw = null;
+    try { raw = JSON.parse(localStorage.getItem(THEME) || "null"); } catch (e) {}
+    var mode = raw ? (raw.follow ? "follow" : (raw.dark ? "dark" : "light")) : "follow";
+    var segs = themeRow.querySelectorAll(".ob-seg");
+    for (var j = 0; j < segs.length; j++) {
+      var on2 = segs[j].getAttribute("data-ob-mode") === mode;
+      segs[j].classList.toggle("is-on", on2);
+      segs[j].setAttribute("aria-pressed", on2 ? "true" : "false");
+    }
+  }
+
+  function render() {
+    for (var i = 0; i < slides.length; i++) {
+      slides[i].classList.toggle("is-active", i === page);
+      slides[i].classList.toggle("is-left", i < page);
+    }
+    for (var j = 0; j < dotEls.length; j++) dotEls[j].classList.toggle("is-on", j === page);
+    prev.hidden = page === 0;
+    next.textContent = page === slides.length - 1 ? tr("ob_start") : tr("ob_next");
+    next.setAttribute("aria-label", next.textContent);
+    try { localStorage.setItem(PAGE, String(page)); } catch (e) {}
+  }
+  function go(p) {
+    page = Math.max(0, Math.min(slides.length - 1, p));
+    render();
+  }
+  function finish() {
+    try {
+      localStorage.setItem(DONE, "1");
+      localStorage.removeItem(PAGE);
+    } catch (e) {}
+    try { if (window.__wowBackupSettings) window.__wowBackupSettings(); } catch (e) {}
+    layer.classList.add("is-out");
+    setTimeout(function () { layer.hidden = true; layer.classList.remove("is-out"); }, 240);
+  }
+  function show() {
+    var p = 0;
+    try { p = parseInt(localStorage.getItem(PAGE) || "0", 10) || 0; } catch (e) {}
+    page = Math.max(0, Math.min(slides.length - 1, p));
+    layer.hidden = false;
+    render();
+    renderChoices();
+  }
+  window.__wowOnboarding = { show: show };
+
+  prev.addEventListener("click", function () { go(page - 1); });
+  next.addEventListener("click", function () {
+    if (page === slides.length - 1) finish();
+    else go(page + 1);
+  });
+  for (var k = 0; k < dotEls.length; k++) {
+    (function (idx) {
+      dotEls[idx].addEventListener("click", function () { go(idx); });
+    })(k);
+  }
+  grid.addEventListener("click", function (e) {
+    var b = e.target && e.target.closest ? e.target.closest(".ob-lang-b") : null;
+    if (!b) return;
+    var code = b.getAttribute("data-ob-lang");
+    if (!code || !i18n()) return;
+    /* apply 会重载页面；页码已存在 obPage，回来后停在同一页 */
+    try { localStorage.setItem(PAGE, String(page)); } catch (err) {}
+    i18n().apply(code);
+  });
+  themeRow.addEventListener("click", function (e) {
+    var b = e.target && e.target.closest ? e.target.closest(".ob-seg") : null;
+    if (!b || !window.__wowSetThemeMode) return;
+    window.__wowSetThemeMode(b.getAttribute("data-ob-mode"));
+    renderChoices();
+  });
+  document.getElementById("ob-repo").addEventListener("click", function () {
+    var r = native("openUrl", GH_URL);
+    if (r !== null && String(r) !== "ok") return;
+    if (r === null) window.open(GH_URL, "_blank");
+  });
+  layer.addEventListener("touchstart", function (e) {
+    if (e.touches && e.touches.length === 1) {
+      sx = e.touches[0].clientX; sy = e.touches[0].clientY;
+    }
+  }, { passive: true });
+  layer.addEventListener("touchend", function (e) {
+    if (sx === null || !e.changedTouches || e.changedTouches.length !== 1) return;
+    var dx = e.changedTouches[0].clientX - sx;
+    var dy = e.changedTouches[0].clientY - sy;
+    sx = null; sy = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.4) go(page + (dx < 0 ? 1 : -1));
+  }, { passive: true });
+
+  try {
+    var info = JSON.parse(native("appInfo") || "null");
+    if (info && info.versionName) {
+      ver.textContent = tr("ob_ver") + " " + info.versionName;
+      ver.hidden = false;
+    }
+  } catch (e) {}
+
+  var done = "0";
+  try { done = localStorage.getItem(DONE) || "0"; } catch (e) {}
+  if (done !== "1") show();
+})();
+`;
+
 /* 4. 组装页面 */
 /* 内联进 <script> 的 JSON 必须转义 < > 与 U+2028/U+2029：
    字典哪天加了 </script> 或行终止符，不转义会直接截断脚本、整页白屏。
@@ -3489,9 +3899,11 @@ body {
 
 ${css}
 ${SETTINGS_CSS}
+${ONBOARDING_CSS}
 </style>
 </head>
 <body>
+${ONBOARDING_HTML}
 <div id="app">
 ${markup}
 </div>
@@ -3499,6 +3911,7 @@ ${SETTINGS_HTML(bundle.about)}
 ${HISTORY_VIEW}
 <script src="/tools.js" defer></script>
 <script>${SETTINGS_JS}</script>
+<script>${ONBOARDING_JS}</script>
 </body>
 </html>
 `;

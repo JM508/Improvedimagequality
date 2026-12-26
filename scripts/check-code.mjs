@@ -235,12 +235,24 @@ ok("G1 支持开发页右上角感谢名单入口与十一语齐备",
   && bundle.includes("var THANKS = ")
   && ["thanks_list", "thanks_desc", "thanks_empty"].every((k) =>
     langs.every((l) => typeof I18N[l][k] === "string" && I18N[l][k].trim().length > 0)));
-const langLabels = (bundle.match(/var LANG_LABELS = \{[\s\S]*?\};/) || [""])[0];
+const genHtml = read("android-app/app/src/main/assets/tools/upscale/index.html");
+const langLabels = (genHtml.match(/var LANG_LABELS = \{[\s\S]*?\};/) || [""])[0];
 ok("G2 语言页按钮与字典语言一一对应",
   new Set([...bundle.matchAll(/class="st-row st-lang-row" data-lang="([^"]+)"/g)].map((m) => m[1]))
     .size === langs.length + 1
   && langs.every((l) => bundle.includes('data-lang="' + l + '"')
-    && (langLabels.includes('"' + l + '":') || new RegExp("\\b" + l + ":").test(langLabels))));
+    && langLabels.includes('"' + l + '":')));
+const obKeys = ["ob_welcome", "ob_subtitle", "ob_ver", "ob_feat_1", "ob_feat_2", "ob_feat_3",
+  "ob_repo", "ob_repo_s", "ob_prev", "ob_next", "ob_start", "ob_terms_title", "ob_terms_h1",
+  "ob_terms_p1", "ob_terms_h2", "ob_terms_p2", "ob_terms_h3", "ob_terms_p3",
+  "ob_ready_title", "ob_ready_sub", "ob_ready_lang", "ob_ready_theme", "ob_replay", "ob_replay_s"];
+ok("G3 首次启动引导页三页与十一语齐备",
+  genHtml.includes('id="ob-layer"') && genHtml.includes('window.__wowOnboarding')
+  && [0, 1, 2].every((i) => genHtml.includes('data-ob="' + i + '"'))
+  && genHtml.includes('wow.upscale.onboarded') && genHtml.includes('id="st-replay-ob"')
+  && bundle.includes('"wow.upscale.onboarded"')
+  && obKeys.every((k) => langs.every((l) => typeof I18N[l][k] === "string" && I18N[l][k].trim().length > 0))
+  && obKeys.every((k) => genHtml.includes(I18N["zh-CN"][k])));
 
 /* 8. diag-sync.mjs 纯函数与成功/失败路径 */
 const src = sync.split("main().catch(")[0]
