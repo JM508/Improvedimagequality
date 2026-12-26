@@ -270,6 +270,7 @@ ok("G6 引导页首屏网页版双线路、警告提示与右下角下一步",
   && genHtml.includes('class="ob-web-card"')
   && genHtml.includes('class="ob-warn"')
   && genHtml.includes('<circle cx="12" cy="12" r="9.5" fill="currentColor"/>')
+  && !/\.ob-warn svg \{[^}]*#[0-9a-fA-F]{3,6}/.test(bundle)
   && genHtml.includes("function openExternal(url)")
   && /\.ob-bar \{[^}]*justify-content: flex-end;/.test(bundle));
 /* 生成页内联脚本必须是合法 JS：模板字符串里的反斜杠会被吞掉，

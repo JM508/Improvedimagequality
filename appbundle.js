@@ -857,7 +857,7 @@ const ONBOARDING_CSS = `
   margin: 2px 0 0; text-align: left;
   font-size: 11.5px; line-height: 1.5; color: var(--secondary);
 }
-.ob-warn svg { flex: 0 0 auto; color: #e0a12a; margin-top: 1px; }
+.ob-warn svg { flex: 0 0 auto; margin-top: 1px; }
 .ob-scroll {
   width: min(100%, 420px); max-height: 100%; overflow-y: auto;
   display: flex; flex-direction: column; gap: 12px;
