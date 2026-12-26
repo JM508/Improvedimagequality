@@ -308,6 +308,12 @@ ok("G10 拒绝白名单提示、重放引导回调、单卡缺图保护与历史
   && genHtml.includes('if (supDead[0] || supDead[1]) return;')
   && java.includes("boolean ok = false;")
   && java.includes("if (!ok) histDropFiles(id);"));
+ok("G11 SAF 保存成功回报、推理重入保护、通知等待系统与历史 id 防撞",
+  java.includes("if (okOut != null) okOut[0] = true;\n          return msg;")
+  && java.includes("if (ncnnBusy || ncnnRunning) {")
+  && java.includes('new File(dir, id + ".webp").exists()')
+  && !genHtml.includes('toast(tr("toast_no_notif_perm"));')
+  && genHtml.includes("由原生 onRequestPermissionsResult 按真实结果回调 __wowNotifChanged"));
 /* 生成页内联脚本必须是合法 JS：模板字符串里的反斜杠会被吞掉，
    只查 appbundle.js 语法抓不到生成后坏掉的正则等字面量。 */
 const genScripts = [...genHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);

@@ -808,7 +808,11 @@ public class MainActivity extends Activity {
     public synchronized String ncnnStartEx(final String dataUrl, final String model,
                                            final int scale, final int tile) {
       if (destroyed) return "destroyed";
-      if (ncnnBusy) {
+      /* 页面在 __wowNcnnDone 后可能立刻发起下一轮，而旧线程的 finally 还在
+         删 cache/ncnn 的 in.png / mid*.png。此时 ncnnBusy 已被 ncnnResult()
+         复位，但 ncnnRunning 仍为 true；只看 busy 会让两轮共用同一批临时文件，
+         旧线程删掉新任务的输入导致推理莫名失败，所以这里一并挡住。 */
+      if (ncnnBusy || ncnnRunning) {
         /* 上一轮已经算完、但页面没来取结果（页面重载、回调丢失）时，
            busy 会永久停在 true，之后每次点「开始」都只回 busy。这里把残留
            结果丢掉继续跑，别让用户只能杀进程 */
@@ -1293,7 +1297,12 @@ public class MainActivity extends Activity {
         File dir = histDir();
         String base = "h" + System.currentTimeMillis();
         id = base;
-        for (int k = 2; new File(dir, id + "." + ext).exists(); k++) id = base + "-" + k;
+        /* 同一个毫秒里可能连存 png 与 webp，只查当前后缀会撞出重复 id；
+           histDropFiles 按 id 前缀删文件、historyLoad 按 id 找记录，
+           重复 id 会让删一条连带把另一张图删掉。两类后缀和缩略图都查一遍。 */
+        for (int k = 2; (new File(dir, id + ".png").exists()
+            || new File(dir, id + ".webp").exists()
+            || new File(dir, id + "-t.webp").exists()); k++) id = base + "-" + k;
         File img = new File(dir, id + "." + ext);
         try (FileOutputStream fo = new FileOutputStream(img)) {
           streamBase64(dataUrl, fo);
@@ -3080,7 +3089,12 @@ public class MainActivity extends Activity {
       String tree = prefs().getString(K_DIR, "");
       if (tree != null && !tree.isEmpty()) {
         String msg = saveToTree(Uri.parse(tree), fileName, dataUrl);
-        if (msg != null) return msg;
+        if (msg != null) {
+          /* 自定义目录保存成功也要回报 ok，否则 saveDataUrl 会把成功消息
+             当成 Diag.error 自动上报开公开 Issue */
+          if (okOut != null) okOut[0] = true;
+          return msg;
+        }
         /* 目录失效（被删 / 权限被回收）就退到下载，别白等一场 */
       }
 

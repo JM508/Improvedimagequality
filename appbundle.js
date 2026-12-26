@@ -2540,11 +2540,14 @@ const SETTINGS_JS = `
       var r = askNotif(want);
       if (r === "unsupported") { toast(tr("toast_notif_desktop")); return; }
       if (r === "denied") {
+        /* 系统授权弹窗刚弹出，此时还不能判定用户拒绝：保持开关关闭，
+           由原生 onRequestPermissionsResult 按真实结果回调 __wowNotifChanged
+           刷新开关，并用 toast_notif_denied 提示；与引导页权限页走同一条路径，
+           避免「还没点允许就先弹没有权限」的自相矛盾提示。 */
         notifOn = false;
         try { localStorage.setItem(NKEY, "0"); } catch (e) {}
         backupSettings();
         renderNotif();
-        toast(tr("toast_no_notif_perm"));
         return;
       }
       notifOn = want;
