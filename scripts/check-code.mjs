@@ -267,7 +267,9 @@ ok("G5 引导页首屏图标与 launcher 原图标一致",
 ok("G6 引导页首屏网页版双线路、警告提示与右下角下一步",
   genHtml.includes('data-ob-url="https://wow-d9s.pages.dev/tools/upscale/"')
   && genHtml.includes('data-ob-url="https://wow-blog.app.workbuddy.host/tools/upscale/"')
+  && genHtml.includes('class="ob-web-card"')
   && genHtml.includes('class="ob-warn"')
+  && genHtml.includes('<circle cx="12" cy="12" r="9.5" fill="currentColor"/>')
   && genHtml.includes("function openExternal(url)")
   && /\.ob-bar \{[^}]*justify-content: flex-end;/.test(bundle));
 /* 生成页内联脚本必须是合法 JS：模板字符串里的反斜杠会被吞掉，

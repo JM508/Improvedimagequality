@@ -1258,12 +1258,26 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
   display: flex; flex-direction: column; gap: 8px;
   width: min(100%, 320px); margin-top: 2px;
 }
+.ob-web-card {
+  display: flex; flex-direction: column;
+  border-radius: 14px; overflow: hidden;
+  background: var(--entry); border: 1px solid var(--border);
+}
+.ob-web-link {
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  width: 100%; padding: 12px 14px; border: 0;
+  background: transparent; color: var(--text); cursor: pointer;
+  font: inherit; text-align: center;
+}
+.ob-web-link + .ob-web-link { border-top: 1px solid var(--border); }
+.ob-web-link:active { filter: brightness(.96); }
+.ob-web-link span:first-child { font-size: 14.5px; font-weight: 600; }
 .ob-warn {
   display: flex; align-items: flex-start; gap: 6px;
   margin: 2px 0 0; text-align: left;
   font-size: 11.5px; line-height: 1.5; color: var(--secondary);
 }
-.ob-warn svg { flex: 0 0 auto; color: #d98a1b; margin-top: 1px; }
+.ob-warn svg { flex: 0 0 auto; color: #e0a12a; margin-top: 1px; }
 .ob-scroll {
   width: min(100%, 420px); max-height: 100%; overflow-y: auto;
   display: flex; flex-direction: column; gap: 12px;
@@ -1355,20 +1369,21 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
       </button>
       <div class="ob-web">
         <p class="ob-group-t">网页版</p>
-        <button type="button" class="ob-link" data-ob-url="https://wow-d9s.pages.dev/tools/upscale/">
-          <span>线路一</span>
-          <span class="ob-link-s">wow-d9s.pages.dev/tools/upscale/</span>
-        </button>
-        <button type="button" class="ob-link" data-ob-url="https://wow-blog.app.workbuddy.host/tools/upscale/">
-          <span>线路二</span>
-          <span class="ob-link-s">wow-blog.app.workbuddy.host/tools/upscale/</span>
-        </button>
+        <div class="ob-web-card">
+          <button type="button" class="ob-web-link" data-ob-url="https://wow-d9s.pages.dev/tools/upscale/">
+            <span>线路一</span>
+            <span class="ob-link-s">wow-d9s.pages.dev/tools/upscale/</span>
+          </button>
+          <button type="button" class="ob-web-link" data-ob-url="https://wow-blog.app.workbuddy.host/tools/upscale/">
+            <span>线路二</span>
+            <span class="ob-link-s">wow-blog.app.workbuddy.host/tools/upscale/</span>
+          </button>
+        </div>
         <p class="ob-warn">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" aria-hidden="true">
-            <path d="M12 3.2L21.2 19.4a1 1 0 0 1-.86 1.5H3.66a1 1 0 0 1-.86-1.5L12 3.2z"
-                  stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
-            <path d="M12 9v5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-            <circle cx="12" cy="17.3" r="1" fill="currentColor"/>
+            <circle cx="12" cy="12" r="9.5" fill="currentColor"/>
+            <path d="M12 7.3v5.7" stroke="var(--entry)" stroke-width="2" stroke-linecap="round"/>
+            <circle cx="12" cy="16.6" r="1.15" fill="var(--entry)"/>
           </svg>
           <span>网页版受浏览器限制，只能用 WASM 慢速推理和基础功能</span>
         </p>
