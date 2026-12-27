@@ -50,20 +50,3 @@
 第一次用得先准备 WASM 运行环境和约 7 MB 的模型，之后离线可用。走原生通道时模型已经打进包里，不用另外下。
 
 模型来自上游的开源超分项目，各按各的许可；页面代码和原生壳在这个仓库里。
-
-## 诊断上报密钥
-
-云数据面访问密钥和镜像分享码都不入库，只在构建期从本机注入：
-
-- 环境变量 `DIAG_KEY` / `SHARE_CODE`，或 `android-app/diag.properties`（已加入 `.gitignore`）：
-
-  ```properties
-  diag.key=...
-  share.code=...
-  ```
-
-- GitHub Actions 的 `diag-issues` 工作流从仓库 Secrets 读取 `DIAG_KEY`。
-
-未配置 `DIAG_KEY` 时，客户端自动跳过异常上报，其余功能不受影响；未配置 `SHARE_CODE` 时，更新检查走 GitHub raw 后备清单。
-
-**若密钥曾经出现在提交历史或安装包中，必须先在云端轮换/吊销旧密钥**，再从 `diag.properties` 和仓库 Secrets 注入新密钥；长期方案是把客户端上报改成只开放匿名 INSERT 的入口或后端代理，避免 APK 内持有长期凭据。
