@@ -85,7 +85,9 @@ import java.util.Comparator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletionService;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -2642,34 +2644,47 @@ public class MainActivity extends Activity {
 
     final long deadline = System.currentTimeMillis() + MANIFEST_TIMEOUT_MS + 1000;
     ExecutorService pool = Executors.newFixedThreadPool(sources.size());
-    ArrayList<Future<JSONObject>> futures = new ArrayList<Future<JSONObject>>();
+    /* 按「谁先完成」收集，不按提交顺序：按提交顺序逐个 get 的话，
+       第一条镜像卡到超时就会把后面早已秒回的 GitHub 结果一起丢掉。 */
+    CompletionService<JSONObject> completed = new ExecutorCompletionService<JSONObject>(pool);
+    int submitted = 0;
     for (final String u : sources) {
       if (u == null || u.trim().isEmpty()) continue;
-      futures.add(pool.submit(new Callable<JSONObject>() {
+      completed.submit(new Callable<JSONObject>() {
         @Override
         public JSONObject call() throws Exception {
           return fetchJsonOnce(u);
         }
-      }));
+      });
+      submitted++;
     }
     pool.shutdown();
 
     JSONObject best = null;
     int bestCode = -1;
     Exception last = null;
-    for (Future<JSONObject> f : futures) {
+    for (int i = 0; i < submitted; i++) {
       long wait = deadline - System.currentTimeMillis();
       if (wait <= 0) break;
       try {
-        JSONObject m = f.get(wait, TimeUnit.MILLISECONDS);
+        Future<JSONObject> f = completed.poll(wait, TimeUnit.MILLISECONDS);
+        if (f == null) break;
+        JSONObject m = f.get();
         int code = m.optInt("versionCode", 0);
+        String sha = m.optString("sha256", "");
+        String apkUrl = m.optString("url", "");
+        /* 字段不全的清单不能采纳，更不能写进缓存：
+           某条代理返回残缺 JSON 时，不该顶掉正常源或让离线版弹出假更新 */
+        if (code <= 0 || sha.length() < 32 || apkUrl.trim().isEmpty()) {
+          Diag.warn("Update", "清单字段不全，忽略 versionCode=" + code, null);
+          continue;
+        }
         if (code > bestCode) {
           best = m;
           bestCode = code;
         }
       } catch (Exception e) {
         last = (e.getCause() instanceof Exception) ? (Exception) e.getCause() : e;
-        f.cancel(true);
         Diag.warn("Update", "清单源失败: " + e.getMessage(), null);
       }
     }
@@ -2688,7 +2703,9 @@ public class MainActivity extends Activity {
       String cached = prefs().getString(K_LAST_MANIFEST, "");
       if (cached != null && cached.length() > 0) {
         JSONObject m = new JSONObject(cached);
-        if (m.optInt("versionCode", 0) > 0) {
+        if (m.optInt("versionCode", 0) > 0
+            && m.optString("sha256", "").length() >= 32
+            && !m.optString("url", "").trim().isEmpty()) {
           Diag.warn("Update", "清单线路全断，使用本地缓存", null);
           return m;
         }
