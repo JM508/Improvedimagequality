@@ -28,8 +28,11 @@ function has(name, rel, needles) {
   ok(name, needles.every((n) => s.includes(n)));
 }
 function tracked() {
-  return execFileSync("git", ["ls-files"], { cwd: ROOT, encoding: "utf8" })
-    .trim().split("\n").filter(Boolean);
+  /* CI 默认 core.quotepath=true，会把中文路径转成带引号的八进制转义；
+     强制原始路径 + NUL 分隔，避免路径被误当成字面文件名。 */
+  return execFileSync("git", ["-c", "core.quotepath=false", "ls-files", "-z"], {
+    cwd: ROOT, encoding: "utf8",
+  }).split("\0").filter(Boolean);
 }
 
 const files = tracked();
