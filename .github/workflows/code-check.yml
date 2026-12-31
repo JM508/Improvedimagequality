@@ -26,6 +26,6 @@ jobs:
         run: node scripts/check-code.mjs
       - name: 生成物一致性
         run: |
-          node appbundle.js
+          node build/appbundle.js
           node android-app/sync-assets.js
           git diff --ignore-cr-at-eol --exit-code -- android-app/app/src/main/assets/

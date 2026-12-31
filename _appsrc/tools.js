@@ -19,8 +19,7 @@
      · 入口不设长边上限（分块推理，峰值内存只跟单块尺寸有关），
        代价是超大图输出尺寸大、耗时线性上涨，仍可能吃满设备内存。
 
-   CSP：script-src 需 'wasm-unsafe-eval'，worker-src 需 blob:
-       （库用 Blob URL 起 worker）。见 static/_headers。
+   CSP：script-src 需放行 WASM 编译，worker-src 需 blob:（库用 Blob URL 起 worker）。
    动态文案（进度 / 尺寸 / 报错）走中文，与各游戏内的动态提示同一口径。
    ══════════════════════════════════════════════════════════════ */
 (function () {
@@ -47,7 +46,6 @@
   var fileInfo = document.getElementById("tol-fileinfo");
   var runBtn = document.getElementById("tol-run");
   var progWrap = document.getElementById("tol-prog");
-  var bar = document.getElementById("tol-bar");
   var ringFill = document.getElementById("tol-ring-fill");
   var ringNum = document.getElementById("tol-ring-num");
   var cancelBtn = document.getElementById("tol-cancel");
@@ -108,9 +106,6 @@
       ringFill.style.strokeDashoffset = String(RING_C * (1 - p / 100));
     }
     if (ringNum) ringNum.textContent = Math.round(p) + "%";
-    if (bar) bar.style.width = p + "%";   // 兼容旧横条（若有别处还留着）
-    var sp = document.getElementById("tol-status");
-    /* 数字不写进 status：状态行由调用方用 i18n 文案控制，避免覆盖 */
   }
   function progLoop(now) {
     var d = prog;
@@ -241,10 +236,6 @@
     if (v === lastShownPct) return;
     lastShownPct = v;
     notify(v);
-  }
-  function humanSize(bytes) {
-    if (bytes >= 1048576) return (Math.round(bytes / 104857.6) / 10) + " MB";
-    return Math.round(bytes / 1024) + " KB";
   }
   /* 出图收尾：页面上写「完成」，应用里再弹一条系统通知。
      进度那条走到 100% 只是把进度条填满，人切到别的应用就看不见了，

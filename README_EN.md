@@ -48,7 +48,21 @@ Diagnostic logs live in the app's private directory, 128 KB per file with two ro
 
 On first use the WASM runtime and about 7 MB of models are prepared; after that, everything works offline. On the native path the models are bundled in the APK, so nothing extra is downloaded.
 
-The models come from upstream open-source super-resolution projects under their respective licenses. The page code and the native shell are in this repository.
+The models come from upstream open-source super-resolution projects under their respective licenses. The page code and the native shell are in this repository. See [许可证/LICENSE.md](许可证/LICENSE.md) for the project license and [许可证/THIRD-PARTY.md](许可证/THIRD-PARTY.md) for upstream components.
+
+## Repository layout
+
+| Directory | Contents |
+|---|---|
+| `build/` | App bundle generator and i18n scripts, entry point `node build/appbundle.js` |
+| `scripts/` | Regression gate and diagnostic Issue sync |
+| `_appsrc/` | Self-contained app source, read-only during builds |
+| `_appbundle/` | Generated app bundle, not tracked |
+| `android-app/` | Android project, native models and assets |
+| `desktop/` | Desktop shell |
+| `docs/releases/` | Release notes by version |
+| `许可证/` | Project license and third-party component notices |
+| `.github/workflows/` | Code check and diagnostic sync workflows |
 
 ## Diagnostic Reporting Credentials
 

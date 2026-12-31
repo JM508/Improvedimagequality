@@ -9,8 +9,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
 /* 原生层用户可见提示的十一语运行时。
-   字典由 appbundle.js 从 native-i18n-data.js 生成到 assets/l10n_native.json，
-   语言代码与别名和前端 i18n-data.js 完全一致。
+   字典由 build/appbundle.js 从 build/native-i18n-data.js 生成到 assets/l10n_native.json，
+   语言代码与别名和前端 build/i18n-data.js 完全一致。
 
    语言来源与页面同步：SharedPreferences("wow_settings") 里 js_settings_backup
    JSON 的 "wow.upscale.lang"；"follow" 或缺失时按系统 Locale + 别名映射。

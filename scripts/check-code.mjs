@@ -65,7 +65,7 @@ const java = read("android-app/app/src/main/java/com/wow/upscale/MainActivity.ja
 const diag = read("android-app/app/src/main/java/com/wow/upscale/Diag.java");
 const sync = read("scripts/diag-sync.mjs");
 const desk = read("desktop/main.js");
-const bundle = read("appbundle.js");
+const bundle = read("build/appbundle.js");
 const tools = read("_appsrc/tools.js");
 const toolsGen = read("android-app/app/src/main/assets/tools.js");
 const iface = new Set([...java.matchAll(/@JavascriptInterface\s+(?:public\s+)?[\w<>\[\],\s]+\s+(\w+)\s*\(/g)].map((m) => m[1]));
@@ -90,7 +90,7 @@ has("A2 画布代际与 toBlob 回调校验", "_appsrc/tools.js",
 has("A3 取消后不画旧结果（原生 + wasm）", "_appsrc/tools.js",
   ['var ce = new Error("cancelled"); ce.cancelled = true; reject(ce);',
    'var ce = new Error("cancelled"); ce.cancelled = true; throw ce;']);
-has("A4 更新复位定时器与返回栈代际", "appbundle.js",
+has("A4 更新复位定时器与返回栈代际", "build/appbundle.js",
   ["if (up.seq !== seq || up.phase !== \"done\") return;", "if (skipPop > 0) { skipPop--; return; }"]);
 has("A5 原生线程销毁与重建节流", "android-app/app/src/main/java/com/wow/upscale/MainActivity.java",
   ["if (destroyed || web == null) return;", "if (now - lastRebuildMs > 5000)"]);
@@ -124,7 +124,7 @@ ok("C5 所有 HTTP 请求均设超时",
   && (sync.match(/AbortSignal\.timeout\(20000\)/g) || []).length === 2);
 
 /* 6. 类别 D：内联 JSON 与转义 */
-has("D1 内联 i18n JSON 转义", "appbundle.js",
+has("D1 内联 i18n JSON 转义", "build/appbundle.js",
   [String.raw`return JSON.stringify(obj).replace(/[<>\u2028\u2029]/g, (c) =>`,
    "inlineJson(I18N)", "inlineJson(LANG_ALIAS)"]);
 ok("D1b 内联字典用回调替换防 $& 展开",
@@ -156,13 +156,13 @@ if (m) {
 }
 
 /* 7. 多语言与 localizeTools 生成一致性 */
-const { I18N, LANG_ALIAS } = requireUncached(path.join(ROOT, "i18n-data.js"));
+const { I18N, LANG_ALIAS } = requireUncached(path.join(ROOT, "build/i18n-data.js"));
 const langs = Object.keys(I18N);
 ok("十一语齐备", langs.length === 11);
 const keyCounts = langs.map((l) => Object.keys(I18N[l]).length);
 ok(`十一语键数一致 (${keyCounts.join("/")})`, new Set(keyCounts).size === 1);
 ok("LANG_ALIAS 覆盖十一语", langs.every((l) => Object.values(LANG_ALIAS).includes(l)));
-const { localizeTools } = requireUncached(path.join(ROOT, "localize-tools.js"));
+const { localizeTools } = requireUncached(path.join(ROOT, "build/localize-tools.js"));
 let localized = "";
 try { localized = localizeTools(tools); } catch (e) { fails.push("localizeTools: " + e.message); }
 ok("生成 tools.js 与源逐字节一致", localized === toolsGen);
@@ -192,7 +192,7 @@ ok("E5 确认弹窗文案全走字典",
   && !/confirmAsk\("/.test(bundle));
 
 /* 8b. 类别 F：原生层用户可见提示十一语 */
-const { NATIVE_I18N: ni18n } = requireUncached(path.join(ROOT, "native-i18n-data.js"));
+const { NATIVE_I18N: ni18n } = requireUncached(path.join(ROOT, "build/native-i18n-data.js"));
 const nLangs = Object.keys(ni18n);
 const nKeys = Object.keys(ni18n["zh-CN"]);
 const nPh = (s) => (s.match(/\{[a-z]+\}/g) || []).sort().join(",");
@@ -260,8 +260,8 @@ ok("G3 首次启动引导页四页与十一语齐备",
   && obKeys.every((k) => langs.every((l) => typeof I18N[l][k] === "string" && I18N[l][k].trim().length > 0))
   && obKeys.every((k) => genHtml.includes(I18N["zh-CN"][k])));
 ok("G4 首次启动引导页文案跟随系统语言",
-  read("i18n-runtime.js").includes('localStorage.getItem(LANG_KEY) || "follow"')
-  && read("i18n-runtime.js").includes("WowNative.getSystemLang")
+  read("build/i18n-runtime.js").includes('localStorage.getItem(LANG_KEY) || "follow"')
+  && read("build/i18n-runtime.js").includes("WowNative.getSystemLang")
   && java.includes("public String getSystemLang()")
   && genHtml.includes("applyStatic")
   && genHtml.includes('id="ob-layer"'));
@@ -315,7 +315,7 @@ ok("G11 SAF 保存成功回报、推理重入保护、通知等待系统与历�
   && !genHtml.includes('toast(tr("toast_no_notif_perm"));')
   && genHtml.includes("由原生 onRequestPermissionsResult 按真实结果回调 __wowNotifChanged"));
 /* 生成页内联脚本必须是合法 JS：模板字符串里的反斜杠会被吞掉，
-   只查 appbundle.js 语法抓不到生成后坏掉的正则等字面量。 */
+   只查 build/appbundle.js 语法抓不到生成后坏掉的正则等字面量。 */
 const genScripts = [...genHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
 let scriptsOk = genScripts.length > 0;
 for (let i = 0; scriptsOk && i < genScripts.length; i++) {

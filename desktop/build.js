@@ -3,7 +3,7 @@
    头尾、壁纸、别的页面一概没有。
 
    用法：node build.js        只打包，用现有的 web/
-        node build.js --sync  先同步应用包再打包（包由根目录 appbundle.js 生成）
+        node build.js --sync  先同步应用包再打包（包由 build/appbundle.js 生成）
 */
 const fs = require("fs");
 const path = require("path");
@@ -17,7 +17,7 @@ const OUT = path.join(HERE, process.env.WOW_OUT || "dist-web");
 
 function sync() {
   if (!fs.existsSync(path.join(SRC, "tools", "upscale", "index.html"))) {
-    throw new Error("缺少应用包 _appbundle，先在根目录跑 node appbundle.js");
+    throw new Error("缺少应用包 _appbundle，先在根目录跑 node build/appbundle.js");
   }
   fs.rmSync(WEB, { recursive: true, force: true });
   fs.cpSync(SRC, WEB, { recursive: true });

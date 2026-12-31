@@ -5,7 +5,7 @@
      assets/tools.js
      assets/tools/upscale/{upscalejs.es.js, js/, models/}
 
-   用法：先在根目录跑 node appbundle.js，再跑这个。 */
+   用法：先在根目录跑 node build/appbundle.js，再跑这个。 */
 const fs = require("fs");
 const path = require("path");
 
@@ -15,7 +15,7 @@ const DEST = path.join(HERE, "app", "src", "main", "assets");
 
 const page = path.join(SRC, "tools", "upscale", "index.html");
 if (!fs.existsSync(page)) {
-  console.error("缺少应用包：" + SRC + "，先在根目录跑 node appbundle.js");
+  console.error("缺少应用包：" + SRC + "，先在根目录跑 node build/appbundle.js");
   process.exit(1);
 }
 

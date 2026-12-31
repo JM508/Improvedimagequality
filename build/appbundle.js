@@ -11,7 +11,7 @@
    样式不另写一套。site.css 末尾那段 .tool-* 直接截过来，再补站点主题变量的
    浅深两套取值。网站改了工具样式，重跑一次就同步了。
 
-   用法：node appbundle.js
+   用法：node build/appbundle.js
 */
 const fs = require("fs");
 const path = require("path");
@@ -27,11 +27,11 @@ const { localizeTools } = require("./localize-tools.js");
 const SUPPORTERS = [];
 
 const HERE = __dirname;
+const ROOT = path.resolve(HERE, "..");
 /* 应用自包含源码根。构建只读这里，不碰站点仓库 repo/：
-   单拿这个应用仓库就能独立生成应用包，不依赖 Hugo、不依赖站点源码 checkout。
-   要更新样式/结构/逻辑时，用 _refresh_appsrc.js 从站点重新固化到这里。 */
-const SRC = path.join(HERE, "_appsrc");
-const OUT = path.join(HERE, "_appbundle");
+   单拿这个应用仓库就能独立生成应用包，不依赖 Hugo、不依赖站点源码 checkout。 */
+const SRC = path.join(ROOT, "_appsrc");
+const OUT = path.join(ROOT, "_appbundle");
 
 /* 升级 APK 时这些偏好必须原样留下。它们平时在 WebView 的 localStorage 里，
    升级本身不会清；这里再给原生 SharedPreferences 留一份镜像。万一系统单独
@@ -996,7 +996,7 @@ const ONBOARDING_HTML = `
       <div class="ob-scroll">
         <h2 class="ob-h2">开始前请了解</h2>
         <article class="ob-card">
-          <h3>使用说明</h3>
+          <h3>使用前须知</h3>
           <p>从相册选择图片，挑选模型后开始提升，完成后保存到相册。大图可开启分块计算降低内存占用。</p>
         </article>
         <article class="ob-card">

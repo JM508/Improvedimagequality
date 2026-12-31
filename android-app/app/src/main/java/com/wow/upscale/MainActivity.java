@@ -3,7 +3,6 @@ package com.wow.upscale;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
-import android.app.ActivityManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -32,7 +31,6 @@ import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.Base64;
-import android.util.DisplayMetrics;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -72,22 +70,20 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
-import java.io.PrintWriter;
-import java.io.StringWriter;
 import java.net.ConnectException;
 import java.net.HttpURLConnection;
 import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.net.UnknownHostException;
 import java.security.MessageDigest;
-import java.text.SimpleDateFormat;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -616,6 +612,27 @@ public class MainActivity extends Activity {
     return p;
   }
 
+  /* 'wasm-unsafe-eval' 是 CSP3 新增的 source，Chromium 101 起才认识；
+     老 WebView 会把它判为无效 source 忽略掉，既打控制台 ERROR 自动开议题
+     （#32/#34，Android 9/12 上反复出现），又让 WASM 编译失去授权。
+     按内核版本分流：新版保持严格的 'wasm-unsafe-eval'，老版退回兼容的
+     'unsafe-eval'，两侧都不会出现无效 source。 */
+  private String wasmEvalSource() {
+    try {
+      String ua = (web != null && web.getSettings() != null)
+          ? web.getSettings().getUserAgentString() : null;
+      if (ua != null) {
+        Matcher m = Pattern.compile("Chrome/(\\d+)").matcher(ua);
+        if (m.find()) {
+          return Integer.parseInt(m.group(1)) >= 101
+              ? "'wasm-unsafe-eval'" : "'unsafe-eval'";
+        }
+      }
+    } catch (Throwable ignore) { }
+    /* 拿不到内核版本时按兼容优先，避免老 WebView 再报无效 source */
+    return "'unsafe-eval'";
+  }
+
   private WebResourceResponse serve(String assetPath, int code, String reason) throws IOException {
     InputStream in = getAssets().open(assetPath);
     String mime = mimeOf(assetPath);
@@ -627,7 +644,7 @@ public class MainActivity extends Activity {
     if ("text/html".equals(mime)) {
       headers.put("Content-Security-Policy",
           "default-src 'self'; "
-          + "script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'; "
+          + "script-src 'self' " + wasmEvalSource() + " 'unsafe-inline'; "
           + "style-src 'self' 'unsafe-inline'; "
           + "img-src 'self' data: blob: content:; "
           + "font-src 'self' data:; "
@@ -971,78 +988,111 @@ public class MainActivity extends Activity {
         int tiles = 0;
         /* 非 progress 行存进错误缓冲，失败时能拿到真实报错 */
         java.util.ArrayDeque<String> errLines = new java.util.ArrayDeque<>();
-        for (int pass = 0; pass < passes; pass++) {
-          boolean last = pass == passes - 1;
-          File stepOut = last ? outFile : new File(dir, "mid" + pass + ".png");
-          if (stepOut.exists()) stepOut.delete();
-
-          ArrayList<String> args = new ArrayList<>();
-          args.add(exe.getAbsolutePath());
-          args.add("-i"); args.add(curIn.getAbsolutePath());
-          args.add("-o"); args.add(stepOut.getAbsolutePath());
-          args.add("-m"); args.add(modelDir.getAbsolutePath());
-          args.add("-t"); args.add(String.valueOf(tileN));
-          args.add("-g"); args.add("0");
-          if (realsr) {
-            args.add("-s"); args.add("2");
-          } else {
-            args.add("-s"); args.add("2");
-            args.add("-n"); args.add("0");
+        /* -g 0 自动选 GPU 在部分驱动上会段错误（#37，exit=139）或写出空图
+           （#39，exit=0 但 encode image failed）。GPU 路径失败后自动退回
+           -g -1 强制 CPU 重跑一次；CPU 也不能过才按失败上报，避免把可恢复的
+           驱动兼容问题直接甩给用户。 */
+        String firstErr = null;
+        int usedGpu = 0;
+        for (int attempt = 0; attempt < 2; attempt++) {
+          if (ncnnCancelled) break;
+          int gpu = attempt == 0 ? 0 : -1;
+          exit = -1;
+          curIn = inFile;
+          tiles = 0;
+          errLines.clear();
+          if (attempt > 0) {
+            Diag.info("Infer", "GPU 路径失败，改用 CPU 重试 " + model + " " + scale + "x");
           }
+          for (int pass = 0; pass < passes; pass++) {
+            boolean last = pass == passes - 1;
+            File stepOut = last ? outFile : new File(dir, "mid" + pass + ".png");
+            if (stepOut.exists()) stepOut.delete();
 
-          ProcessBuilder pb = new ProcessBuilder(args);
-          pb.environment().put("LD_LIBRARY_PATH", nativeDir);
-          pb.redirectErrorStream(true);
-          Process proc = pb.start();
-          ownProc = proc;
-          ncnnProc = proc;
-          if (ncnnCancelled) { proc.destroyForcibly(); }
-          int lastPct = -1;
-          if (br != null) br.close();
-          br = new BufferedReader(new InputStreamReader(proc.getInputStream()));
-          String line;
-          /* 取消时子进程被 destroy，stdout 管道随之关闭，阻塞中的 readLine
-             会抛 InterruptedIOException（read interrupted by close() on
-             another thread）。这是取消的正常结果，不是故障：取消标志已置就
-             安静退出循环，别让它冒到外层 catch 里记成异常。 */
-          while (true) {
-            try {
-              line = br.readLine();
-            } catch (java.io.IOException ie) {
-              if (ncnnCancelled) line = null;
-              else throw ie;
-            }
-            if (line == null) break;
-            int pct = -1;
-            int ti = line.indexOf("TILE ");
-            if (ti >= 0 && total > 0) {              tiles++;
-              pct = Math.min(99, tiles * 100 / total);
+            ArrayList<String> args = new ArrayList<>();
+            args.add(exe.getAbsolutePath());
+            args.add("-i"); args.add(curIn.getAbsolutePath());
+            args.add("-o"); args.add(stepOut.getAbsolutePath());
+            args.add("-m"); args.add(modelDir.getAbsolutePath());
+            args.add("-t"); args.add(String.valueOf(tileN));
+            args.add("-g"); args.add(String.valueOf(gpu));
+            if (realsr) {
+              args.add("-s"); args.add("2");
             } else {
-              int pi = line.indexOf('%');
-              if (pi > 0) {
-                tiles++;
-                int s2 = pi - 1;
-                while (s2 >= 0 && (Character.isDigit(line.charAt(s2)) || line.charAt(s2) == '.')) s2--;
-                String num = line.substring(s2 + 1, pi).trim();
-                try {
-                  int lp = (int) Math.min(99, Math.max(0, Float.parseFloat(num)));
-                  pct = Math.min(99, tiles * 100 / Math.max(1, total));
-                  if (pct < lp) pct = lp;
-                } catch (NumberFormatException ignore) { }
+              args.add("-s"); args.add("2");
+              args.add("-n"); args.add("0");
+            }
+
+            ProcessBuilder pb = new ProcessBuilder(args);
+            pb.environment().put("LD_LIBRARY_PATH", nativeDir);
+            pb.redirectErrorStream(true);
+            Process proc = pb.start();
+            ownProc = proc;
+            ncnnProc = proc;
+            if (ncnnCancelled) { proc.destroyForcibly(); }
+            int lastPct = -1;
+            if (br != null) br.close();
+            br = new BufferedReader(new InputStreamReader(proc.getInputStream()));
+            String line;
+            /* 取消时子进程被 destroy，stdout 管道随之关闭，阻塞中的 readLine
+               会抛 InterruptedIOException（read interrupted by close() on
+               another thread）。这是取消的正常结果，不是故障：取消标志已置就
+               安静退出循环，别让它冒到外层 catch 里记成异常。 */
+            while (true) {
+              try {
+                line = br.readLine();
+              } catch (java.io.IOException ie) {
+                if (ncnnCancelled) line = null;
+                else throw ie;
+              }
+              if (line == null) break;
+              int pct = -1;
+              int ti = line.indexOf("TILE ");
+              if (ti >= 0 && total > 0) {              tiles++;
+                pct = Math.min(99, tiles * 100 / total);
+              } else {
+                int pi = line.indexOf('%');
+                if (pi > 0) {
+                  tiles++;
+                  int s2 = pi - 1;
+                  while (s2 >= 0 && (Character.isDigit(line.charAt(s2)) || line.charAt(s2) == '.')) s2--;
+                  String num = line.substring(s2 + 1, pi).trim();
+                  try {
+                    int lp = (int) Math.min(99, Math.max(0, Float.parseFloat(num)));
+                    pct = Math.min(99, tiles * 100 / Math.max(1, total));
+                    if (pct < lp) pct = lp;
+                  } catch (NumberFormatException ignore) { }
+                }
+              }
+              if (pct < 0) {
+                if (errLines.size() >= 20) errLines.pollFirst();
+                errLines.addLast(line);
+              }
+              if (pct >= 0 && pct != lastPct) {
+                lastPct = pct;
+                ncnnPush("window.__wowNcnnProgress&&window.__wowNcnnProgress(" + pct + ")");
               }
             }
-            if (pct < 0) {
-              if (errLines.size() >= 20) errLines.pollFirst();
-              errLines.addLast(line);
-            }
-            if (pct >= 0 && pct != lastPct) {
-              lastPct = pct;
-              ncnnPush("window.__wowNcnnProgress&&window.__wowNcnnProgress(" + pct + ")");
-            }
+            exit = proc.waitFor();
+            if (exit != 0) break;
+            curIn = stepOut;
           }
-          exit = proc.waitFor();
-          if (exit != 0) break;
-          curIn = stepOut;
+          if (ncnnCancelled) break;
+          if (exit == 0 && outFile.exists() && outFile.length() > 0) {
+            usedGpu = gpu;
+            break;
+          }
+          if (attempt == 0) {
+            StringBuilder eb = new StringBuilder("ncnn exit=" + exit);
+            for (String el : errLines) eb.append(" | ").append(el);
+            firstErr = eb.toString().substring(0, Math.min(eb.length(), 300));
+          }
+          /* 清掉本轮半成品，防止下一次尝试或后续读取撞上旧结果 */
+          if (outFile.exists()) outFile.delete();
+          for (int p = 0; p < passes; p++) {
+            File mp = new File(dir, "mid" + p + ".png");
+            if (mp.exists()) mp.delete();
+          }
         }
 
         /* 5. 结果：PNG 落盘后只回站内 URL（页面调 ncnnResult 取，流式读文件） */
@@ -1054,12 +1104,16 @@ public class MainActivity extends Activity {
         } else if (exit == 0 && outFile.exists() && outFile.length() > 0) {
           /* 只回一个站内 URL（几十字节），PNG 本体由 shouldInterceptRequest
              流式读文件。不把整张图读进 byte[]/Base64/JSON 字符串，避免 OOM。 */
+          if (usedGpu < 0) {
+            Diag.info("Infer", "CPU 降级成功 " + model + " " + scale + "x");
+          }
           ncnnReadyFile = outFile;
           o.put("ok", true);
           o.put("url", HOST + "/__wow_ncnn/result.png?t=" + System.currentTimeMillis());
         } else {
           StringBuilder eb = new StringBuilder("ncnn exit=" + exit);
           for (String el : errLines) eb.append(" | ").append(el);
+          if (firstErr != null) eb.append(" | GPU 首次失败: ").append(firstErr);
           o.put("ok", false);
           o.put("error", eb.toString().substring(0, Math.min(eb.length(), 600)));
         }
