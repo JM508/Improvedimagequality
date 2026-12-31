@@ -84,7 +84,11 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 /* Wow 画质提升 · 安卓版
@@ -184,8 +188,13 @@ public class MainActivity extends Activity {
       "https://ghproxy.net/"
   };
 
-  /* 清单的第三备：拿第一条代理前缀拼 raw 直链，和下载线路共用同一组前缀 */
-  private static final String UPDATE_MANIFEST_GH_PROXY = GH_PROXIES[0] + UPDATE_MANIFEST_GH;
+  /* 清单的代理备源：和下载线路共用同一组前缀，不把宝押在单条代理上 */
+  private static final String[] UPDATE_MANIFEST_GH_PROXIES = {
+      GH_PROXIES[0] + UPDATE_MANIFEST_GH,
+      GH_PROXIES[1] + UPDATE_MANIFEST_GH
+  };
+  /* 最近一次成功读到的清单缓存：四条线路全断时至少还能展示版本说明 */
+  private static final String K_LAST_MANIFEST = "last_update_manifest";
   /* 更新下载与每一跳重定向只允许这些 https 域名，防止清单/桥被注入后
      拉取任意地址或明文 http 包 */
   private static final String[] UPDATE_HOSTS = {
@@ -2623,20 +2632,68 @@ public class MainActivity extends Activity {
   }
 
   private JSONObject fetchJson(String url) throws Exception {
-    Exception last = null;
-    /* 三条清单源依次试：镜像 → 代理上的 raw → raw 直连。任何一条读到就用，
-       全挂了才把最后一个异常抛给界面。
-       代理排在直连前面：境内 raw 直连常年被污染或整条不通，先试它等于每次
-       都白等一个超时；代理前缀取 GH_PROXIES[0]，走的还是同一份文件。 */
-    String[] sources = { url, UPDATE_MANIFEST_GH_PROXY, UPDATE_MANIFEST_GH };
-    for (String u : sources) {
+    /* 四条清单源并发问，取 versionCode 最高的那份：镜像快就继续用镜像，
+       镜像落后（例如平台侧还没刷新）也能立刻吃到 GitHub 上的新版，
+       不再被任何一条单一线路卡住。每条各自 8 秒超时，整体最多等 9 秒。 */
+    final ArrayList<String> sources = new ArrayList<String>();
+    sources.add(url);
+    sources.add(UPDATE_MANIFEST_GH);
+    for (String p : UPDATE_MANIFEST_GH_PROXIES) sources.add(p);
+
+    final long deadline = System.currentTimeMillis() + MANIFEST_TIMEOUT_MS + 1000;
+    ExecutorService pool = Executors.newFixedThreadPool(sources.size());
+    ArrayList<Future<JSONObject>> futures = new ArrayList<Future<JSONObject>>();
+    for (final String u : sources) {
       if (u == null || u.trim().isEmpty()) continue;
+      futures.add(pool.submit(new Callable<JSONObject>() {
+        @Override
+        public JSONObject call() throws Exception {
+          return fetchJsonOnce(u);
+        }
+      }));
+    }
+    pool.shutdown();
+
+    JSONObject best = null;
+    int bestCode = -1;
+    Exception last = null;
+    for (Future<JSONObject> f : futures) {
+      long wait = deadline - System.currentTimeMillis();
+      if (wait <= 0) break;
       try {
-        return fetchJsonOnce(u);
+        JSONObject m = f.get(wait, TimeUnit.MILLISECONDS);
+        int code = m.optInt("versionCode", 0);
+        if (code > bestCode) {
+          best = m;
+          bestCode = code;
+        }
       } catch (Exception e) {
-        last = e;
-        Diag.warn("Update", "清单源失败，换下一个: " + u + " -> " + e.getMessage(), null);
+        last = (e.getCause() instanceof Exception) ? (Exception) e.getCause() : e;
+        f.cancel(true);
+        Diag.warn("Update", "清单源失败: " + e.getMessage(), null);
       }
+    }
+    pool.shutdownNow();
+
+    if (best != null) {
+      Diag.info("Update", "清单取最高版本 " + bestCode);
+      try {
+        prefs().edit().putString(K_LAST_MANIFEST, best.toString()).apply();
+      } catch (Exception ignore) {
+      }
+      return best;
+    }
+    /* 四条线路全断：退回上次成功读到的清单，离线时至少能看到版本说明 */
+    try {
+      String cached = prefs().getString(K_LAST_MANIFEST, "");
+      if (cached != null && cached.length() > 0) {
+        JSONObject m = new JSONObject(cached);
+        if (m.optInt("versionCode", 0) > 0) {
+          Diag.warn("Update", "清单线路全断，使用本地缓存", null);
+          return m;
+        }
+      }
+    } catch (Exception ignore) {
     }
     throw (last != null) ? last : new IOException(L10n.t("err_no_manifest_sources"));
   }
