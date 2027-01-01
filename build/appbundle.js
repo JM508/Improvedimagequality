@@ -2126,10 +2126,12 @@ const SETTINGS_JS = `
       refreshCache();
       if (typeof refreshDir === "function") refreshDir();
       if (typeof refreshDiagCount === "function") refreshDiagCount();
-    } else if (first === "main") {
-      if (steps.length > 1 && steps[steps.length - 1] !== "main") history.back();
-      else showPage("main");
     } else if (steps[steps.length - 1] !== first) {
+      /* 「设置」与「历史」都按同一套压栈规则走：
+         以前从历史页点设置只调 showPage("main") 不改 steps/history，
+         再从设置进二级页、按返回会直接弹回历史页；
+         或在「设置→主题→历史」时点设置走 history.back() 退到主题页，
+         都不是用户点的设置主页。统一 push(first) 让页面、steps、浏览器栈三者一致。 */
       push(first);
     }
   }

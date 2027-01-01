@@ -236,6 +236,7 @@ public class MainActivity extends Activity {
      只存字段的话回来就断了，表现为「下载完没下文」。 */
   private static final String K_PENDING_APK = "pending_install_apk";
   private File pendingInstall;
+  private boolean pendingInstallNotified;
   /* 刚交给系统安装器的包：弹窗期间 FileProvider URI 还要读它，清缓存/清旧包
      不能删；10 分钟后自动失效，避免用户一直不装时长期占着十几 MB。 */
   private volatile String activeInstallPath;
@@ -3346,6 +3347,7 @@ public class MainActivity extends Activity {
       }
       if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
         pendingInstall = apk;
+        pendingInstallNotified = false;
         prefs().edit().putString(K_PENDING_APK, apk.getAbsolutePath()).apply();
         Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
             Uri.parse("package:" + getPackageName()));
@@ -3538,6 +3540,13 @@ public class MainActivity extends Activity {
     boolean ok = false;
     try {
       String tree = prefs().getString(K_DIR, "");
+      /* 与保存图片同一条规则：SAF 持久写权限可能已被系统回收，
+         此时不能硬写 K_DIR（createDocument 会抛 SecurityException，
+         安装包副本直接丢失），按实际权限退回默认下载目录。 */
+      if (tree != null && !tree.isEmpty() && !hasTreeWrite(Uri.parse(tree))) {
+        Diag.warn("Update", "安装包保存目录持久化权限已失效，退回默认目录", null);
+        tree = "";
+      }
       if (tree != null && !tree.isEmpty()) {
         Uri root = Uri.parse(tree);
         Uri dir = DocumentsContract.buildDocumentUriUsingTree(root,
@@ -3970,14 +3979,21 @@ public class MainActivity extends Activity {
     }
     if (pendingInstall == null) return;
     File apk = pendingInstall;
-    pendingInstall = null;
-    prefs().edit().remove(K_PENDING_APK).apply();
     boolean allowed = Build.VERSION.SDK_INT < 26
         || getPackageManager().canRequestPackageInstalls();
     if (allowed) {
+      pendingInstall = null;
+      pendingInstallNotified = false;
+      prefs().edit().remove(K_PENDING_APK).apply();
       installApk(apk);
     } else {
-      emit("error", errOf("install", new IOException(L10n.t(MainActivity.this, "err_unknown_source"))));
+      /* 从系统开关页回来但还没给权限：保留包与待安装标记，等用户授完权
+         再回前台直接接着装，不用重下十几 MB；错误提示只发一次，避免反复切
+         前后台时一直弹失败。保留期间 isProtectedApk 也会护住这个文件。 */
+      if (!pendingInstallNotified) {
+        pendingInstallNotified = true;
+        emit("error", errOf("install", new IOException(L10n.t(MainActivity.this, "err_unknown_source"))));
+      }
     }
   }
 

@@ -559,7 +559,7 @@ public final class Diag {
         .append(" / 锁屏保活=").append(p.getBoolean("keep_awake", false) ? "开" : "关")
         .append(" / 自动检查更新=").append(p.getBoolean(K_AUTO, true) ? "开" : "关")
         .append(" / 清除旧版安装包=").append(p.getBoolean(K_CLEAN_APK, true) ? "开" : "关")
-        .append(" / 异常自动上报=").append(p.getBoolean(K_REPORT, true) ? "开" : "关")
+        .append(" / 异常自动上报=").append(autoReport(ctx) ? "开" : "关")
         .append('\n');
     String dir = p.getString("save_dir", "");
     sb.append("保存目录: ").append(dir == null || dir.isEmpty() ? "Download/Wow画质提升" : "自定义目录").append('\n');
@@ -699,7 +699,7 @@ public final class Diag {
     ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putBoolean(K_AUTO, on).apply();
   }
 
-  /* 异常自动上报开关。默认开 */
+  /* 异常自动上报开关。默认关，用户在设置页主动开启 */
   public static boolean autoReport(Context ctx) {
     /* 隐私优先：诊断自动上报默认关闭，用户可在设置中主动开启 */
     return ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean(K_REPORT, false);

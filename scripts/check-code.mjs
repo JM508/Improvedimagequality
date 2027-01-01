@@ -660,6 +660,25 @@ ok("H38 桌面依赖升级至无 high/critical 漏洞且 CI 不再豁免 high",
   && !read("desktop/package.json").includes('"electron-packager"')
   && !read(".github/workflows/code-check.yml").includes('npm audit --prefix desktop --audit-level=high --registry=https://registry.npmjs.org || true')
   && read(".github/workflows/code-check.yml").includes('npm audit --prefix desktop --audit-level=high --registry=https://registry.npmjs.org'));
+ok("H39 底部导航「设置/历史」统一压栈，返回层级不串页",
+  bundle.includes('} else if (first === "main") {') === false
+  && bundle.includes('if (steps.length > 1 && steps[steps.length - 1] !== "main") history.back();') === false
+  && bundle.includes('} else if (steps[steps.length - 1] !== first) {\n      /* 「设置」与「历史」都按同一套压栈规则走')
+  && bundle.includes('      push(first);'));
+ok("H40 安装包副本复制校验 SAF 持久写权限并退回默认目录",
+  java.includes('if (tree != null && !tree.isEmpty() && !hasTreeWrite(Uri.parse(tree)))')
+  && java.includes('Diag.warn("Update", "安装包保存目录持久化权限已失效，退回默认目录", null);')
+  && java.slice(java.indexOf('private void copyApkToSaveDir'),
+      java.indexOf('private String saveToTree')).includes('hasTreeWrite(Uri.parse(tree))'));
+ok("H41 未授予安装权限时保留待装包，授权后直接续装",
+  java.includes('private boolean pendingInstallNotified;')
+  && java.includes('pendingInstallNotified = false;')
+  && java.includes('if (!pendingInstallNotified) {')
+  && java.includes('/* 从系统开关页回来但还没给权限：保留包与待安装标记'));
+ok("H42 诊断日志自动上报开关与实际默认值一致",
+  diag.includes('.append(" / 异常自动上报=").append(autoReport(ctx) ? "开" : "关")')
+  && !diag.includes('p.getBoolean(K_REPORT, true)')
+  && diag.includes('getBoolean(K_REPORT, false)'));
 
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(`回归断言: ${pass} 通过, ${fails.length} 失败`);
