@@ -1,7 +1,7 @@
-# 画质提升
+# 画质提升 · 安卓图片放大与本地AI图片超分
 简体中文 | [English](README_EN.md)
 
-挑一张图，放大两倍。整张图都在手机里算，不上传，飞行模式也能用。
+安卓本地 AI 图片超分 / 图片放大工具，基于 Real-CUGAN 与 Real-ESRGAN，离线推理、隐私保护，图片不出设备，飞行模式也能用。
 
 用的是 Real-CUGAN 和 Real-ESRGAN 两个模型。画插画、二次元，CUGAN 对线条更友好；实拍和动画，ESRGAN 更合适。安卓版优先调 ncnn + Vulkan 走 GPU，机器不支持或者你在设置里关了 GPU，就退回 onnxruntime-web 慢慢算。
 

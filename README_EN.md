@@ -1,6 +1,6 @@
-# Image Upscaler [简体中文](README.md) | English
+# Image Upscaler · Android On-Device AI Super-Resolution [简体中文](README.md) | English
 
-Pick an image and double its resolution. Everything runs on the phone: nothing is uploaded, and it works in airplane mode.
+Android local AI image upscaler and super-resolution powered by Real-CUGAN and Real-ESRGAN. Offline inference, privacy-first, photos never leave your device — it even works in airplane mode.
 
 The models are Real-CUGAN and Real-ESRGAN. CUGAN is friendlier to illustration and anime line art; ESRGAN leans toward photos and animation. Android prefers ncnn + Vulkan for GPU inference, and falls back to onnxruntime-web if the GPU is switched off or unavailable.
 
