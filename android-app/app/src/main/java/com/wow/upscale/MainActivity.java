@@ -247,6 +247,11 @@ public class MainActivity extends Activity {
      路径同时落 SharedPreferences：去开关页那段时间进程可能被系统回收，
      只存字段的话回来就断了，表现为「下载完没下文」。 */
   private static final String K_PENDING_APK = "pending_install_apk";
+  /* 最近一次「已取走」的成功推理结果：轻量 JSON 落在 SharedPreferences，
+     PNG 本体落在 filesDir/ncnn/last-result.png（不属于缓存，清缓存不会删）。
+     进程被系统回收重建后仍能把结果图重新绘回画布，不白算一轮。 */
+  private static final String K_LAST_NCNN_JSON = "last_ncnn_result";
+  private static final long LAST_NCNN_MAX_BYTES = 150L * 1024 * 1024;
   private File pendingInstall;
   private boolean pendingInstallNotified;
   /* 刚交给系统安装器的包：弹窗期间 FileProvider URI 还要读它，清缓存/清旧包
@@ -491,6 +496,8 @@ public class MainActivity extends Activity {
     });
 
     bridge = new Bridge();
+    /* 进程被系统回收重建后，把磁盘上保存的上一次成功结果接回来 */
+    bridge.restoreLastResult();
     web.addJavascriptInterface(bridge, "WowNative");
 
     /* 根布局只做两件事：铺底色、按系统栏内边距让出安全区 */
@@ -709,7 +716,8 @@ public class MainActivity extends Activity {
     return new WebResourceResponse(mime, encoding, code, reason, headers, in);
   }
 
-  /* 原生推理结果：把 cache/ncnn/result.png 以文件流交给页面 fetch。
+  /* 原生推理结果：把 cache/ncnn/result.png 或 filesDir/ncnn/last-result.png
+     以文件流交给页面 fetch。
      以前是把整张 PNG 读进 byte[]、Base64 编码、再拼进 JSON 字符串经 JNI 回传，
      大图（2× 输出 PNG 一两百 MB）同时存在几份副本，直接把 Java 堆顶爆
      （GitHub 议题 #7~#23 的 OutOfMemoryError 都在这里）。改成流式后原生侧
@@ -857,8 +865,12 @@ public class MainActivity extends Activity {
     /* Activity 销毁后置位：旧 Bridge 的后台线程别再往新建的 WebView 推进度 */
     private volatile boolean destroyed = false;
     private volatile String ncnnResultJson = null;
-    /* 推理成功的结果文件（cache/ncnn/result.png）。由 shouldInterceptRequest
-       流式读给页面，不经过 Base64 字符串桥；换轮/取消时作废并删掉。 */
+    /* 最近一次「已取走」的成功结果：页面/进程重建后内存里的图没了，
+       原生从 SharedPreferences + filesDir 恢复轻量 JSON 与 PNG，回来时重新绘制 */
+    private volatile String ncnnLastJson = null;
+    /* 推理成功的结果文件（cache/ncnn/result.png，或已持久化的
+       filesDir/ncnn/last-result.png）。由 shouldInterceptRequest 流式读给页面，
+       不经过 Base64 字符串桥；新一轮开始/取消时作废并删掉。 */
     private volatile File ncnnReadyFile = null;
 
     private void dropNcnnReadyFile() {
@@ -866,6 +878,71 @@ public class MainActivity extends Activity {
       ncnnReadyFile = null;
       if (rf != null) {
         try { rf.delete(); } catch (Throwable ignore) {}
+      }
+    }
+
+    private File lastResultFile() {
+      return new File(new File(getFilesDir(), "ncnn"), "last-result.png");
+    }
+
+    /* 把结果图从 cache 原子移入 filesDir（同分区 rename 零拷贝），
+       失败时退回限量流复制。超过 150 MB 放弃持久化，避免撑爆内部存储。 */
+    private File persistLastResult(File src) {
+      if (src == null || !src.isFile()) return null;
+      long len = src.length();
+      if (len <= 0 || len > LAST_NCNN_MAX_BYTES) return null;
+      File dst = lastResultFile();
+      try {
+        File dd = dst.getParentFile();
+        if (dd != null && !dd.isDirectory()) dd.mkdirs();
+        if (dst.exists()) dst.delete();
+        if (src.renameTo(dst)) return dst;
+        try (InputStream in = new FileInputStream(src);
+             FileOutputStream fo = new FileOutputStream(dst)) {
+          byte[] buf = new byte[64 * 1024];
+          long n = 0;
+          int r;
+          while ((r = in.read(buf)) > 0) {
+            n += r;
+            if (n > LAST_NCNN_MAX_BYTES) throw new IOException("last result too large");
+            fo.write(buf, 0, r);
+          }
+          fo.flush();
+        }
+        return dst.length() > 0 ? dst : null;
+      } catch (Throwable e) {
+        try { dst.delete(); } catch (Throwable ignore) {}
+        return null;
+      }
+    }
+
+    /* 作废已取走的结果：内存、SharedPreferences、filesDir 与 cache 残留一起清掉 */
+    private void clearLastResult() {
+      ncnnLastJson = null;
+      try { prefs().edit().remove(K_LAST_NCNN_JSON).apply(); } catch (Throwable ignore) {}
+      try { lastResultFile().delete(); } catch (Throwable ignore) {}
+      try { new File(new File(getCacheDir(), "ncnn"), "result.png").delete(); } catch (Throwable ignore) {}
+    }
+
+    private boolean lastResultReady() {
+      return ncnnLastJson != null && ncnnReadyFile != null
+          && ncnnReadyFile.isFile() && ncnnReadyFile.length() > 0;
+    }
+
+    /* 进程重建后从磁盘恢复上次成功结果；文件缺失或 JSON 损坏则清掉残留标记 */
+    private void restoreLastResult() {
+      try {
+        String s = prefs().getString(K_LAST_NCNN_JSON, "");
+        if (s == null || s.isEmpty()) return;
+        JSONObject o = new JSONObject(s);
+        if (!o.optBoolean("ok", false)) { clearLastResult(); return; }
+        File f = lastResultFile();
+        if (!f.isFile() || f.length() <= 0) { clearLastResult(); return; }
+        o.put("url", HOST + "/__wow_ncnn/result.png?t=" + f.lastModified());
+        ncnnLastJson = o.toString();
+        ncnnReadyFile = f;
+      } catch (Throwable e) {
+        clearLastResult();
       }
     }
 
@@ -893,6 +970,7 @@ public class MainActivity extends Activity {
           Diag.warn("Infer", "上一轮结果未被取走，丢弃后继续", null);
           ncnnResultJson = null;
           dropNcnnReadyFile();
+          clearLastResult();
           ncnnBusy = false;
         } else {
           Diag.warn("Infer", "上一次还没结束，拒绝新的请求", null);
@@ -902,10 +980,13 @@ public class MainActivity extends Activity {
       /* 40 MB 上限：前端限制输入 20 MB（Base64 约 27 MB），留出余量；
          挡住超大字符串经 JS 桥直接顶爆 Java 堆。与 ncnnCancel/ncnnResult
          共用 Bridge 锁，避免两个并发调用同时通过 busy 检查、起两个子进程。 */
+      /* 随包原生模型只有 x2（realsr x2.param/bin、cugan up2x-no-denoise.param/bin）：
+         scale=2 跑 1 遍、scale=4 连跑 2 遍 x2；3 没有对应模型，也不能由 x2 叠出，
+         必须明确拒绝，不能静默按 2x 出图却在外层报 3x。 */
       if (dataUrl == null || dataUrl.length() < 32
           || dataUrl.length() > 40 * 1024 * 1024
           || (!"RealESRGAN".equals(model) && !"RealCUGAN".equals(model))
-          || scale < 2 || scale > 4) {
+          || (scale != 2 && scale != 4)) {
         Diag.warn("Infer", "参数不合法 model=" + model + " scale=" + scale
             + " len=" + (dataUrl == null ? 0 : dataUrl.length()), null);
         return "bad_args";
@@ -937,6 +1018,7 @@ public class MainActivity extends Activity {
          否则用户点了取消，页面反而拿到上一轮算好的图。 */
       if (ncnnResultJson != null) {
         dropNcnnReadyFile();
+        clearLastResult();
         try {
           JSONObject o = new JSONObject();
           o.put("ok", false);
@@ -959,21 +1041,53 @@ public class MainActivity extends Activity {
       String s = ncnnResultJson;
       ncnnResultJson = null;
       ncnnBusy = false;
+      /* 已取走的成功结果落到 filesDir + SharedPreferences：
+         进程重建后仍能按站内 URL 重新绘制，且清缓存不会删掉结果图 */
+      if (s != null && ncnnReadyFile != null && ncnnReadyFile.isFile()) {
+        try {
+          JSONObject o = new JSONObject(s);
+          if (o.optBoolean("ok", false)) {
+            File kept = persistLastResult(ncnnReadyFile);
+            if (kept != null) {
+              ncnnReadyFile = kept;
+              o.put("url", HOST + "/__wow_ncnn/result.png?t=" + kept.lastModified());
+              ncnnLastJson = o.toString();
+              prefs().edit().putString(K_LAST_NCNN_JSON, ncnnLastJson).apply();
+            } else {
+              clearLastResult();
+            }
+          }
+        } catch (Throwable ignore) {
+        }
+      }
       return s;
     }
 
+    /* 页面/进程重建后取回最近一次已取走的成功结果 */
+    @JavascriptInterface
+    public synchronized String ncnnLastResult() {
+      if (!lastResultReady()) {
+        if (ncnnLastJson != null) restoreLastResult();
+        if (!lastResultReady()) { ncnnLastJson = null; return null; }
+      }
+      return ncnnLastJson;
+    }
+
     /* 页面重建/返回前台时查询原生推理状态，用来恢复进度、按钮与丢失的完成回调。
-       resultReady=true 表示上一轮已算完、但页面没来取结果（回调在页面切换时丢了）。 */
+       resultReady=true 表示上一轮已算完、但页面没来取结果（回调在页面切换时丢了）；
+       lastResultReady=true 表示结果已被取走且已持久化，进程重建后仍可恢复显示。 */
     @JavascriptInterface
     public synchronized String ncnnStatus() {
+      boolean lastReady = lastResultReady();
       try {
         JSONObject o = new JSONObject();
         o.put("running", ncnnRunning);
         o.put("busy", ncnnBusy);
         o.put("resultReady", ncnnResultJson != null);
+        o.put("lastResultReady", lastReady);
         return o.toString();
       } catch (Throwable e) {
-        return "{\"running\":false,\"busy\":false,\"resultReady\":false}";
+        return "{\"running\":false,\"busy\":false,\"resultReady\":false,\"lastResultReady\":false}";
       }
     }
 
@@ -1032,18 +1146,23 @@ public class MainActivity extends Activity {
 
         /* 3. 起进程。tile 64 与 Pixiv-Shaft 一致（省内存、缓存友好）；
            -g 0 自动选 GPU，设备无 Vulkan 时 ncnn 自己回落 CPU。
-           realsr 每遍固定 -s 2，scale=4 就连跑两遍（中转盘临时文件）。 */
+           两个二进制都固定 -s 2（只有 x2 模型），scale=4 连跑两遍（中转盘临时文件）。
+           realcugan 的 -n 必须配 -1 才会读 up2x-no-denoise.param/bin；
+           传 -n 0 会去找并不存在的 up2x-denoise0.param 而直接失败。 */
         String nativeDir = getApplicationInfo().nativeLibraryDir;
         File exe = new File(nativeDir, realsr ? "librealsr_ncnn.so" : "librealcugan_ncnn.so");
         /* 结果固定落 result.png，成功后由 /__wow_ncnn/result.png 流式读给页面。
            开跑先作废上一轮结果，别让页面取到旧图。 */
         outFile = new File(dir, "result.png");
         dropNcnnReadyFile();
+        clearLastResult();
         if (outFile.exists()) outFile.delete();
 
-        /* 4. 进度：realsr 逐块打百分比，realcugan 打 TILE n。
-           总块数按输入尺寸估算（CUGAN -c 1 是 5 遍 stage0+stage2）。 */
-        int passes = realsr ? scale / 2 : 1;
+        /* 4. 进度：realsr 每块打 %.2f%%，realcugan 每块打 TILE n。
+           两者都是「每输入 tile 一行」，每遍块数 = ceil(W/tileN)*ceil(H/tileN)，
+           没有额外的 5 遍（-c 是 syncgap-mode，且默认 3 不传）；总块数按遍数累加，
+           否则 CUGAN 进度只会爬到 20% 就突然跳 100%。 */
+        int passes = scale / 2;
         android.graphics.BitmapFactory.Options opt = new android.graphics.BitmapFactory.Options();
         opt.inJustDecodeBounds = true;
         android.graphics.BitmapFactory.decodeFile(inFile.getAbsolutePath(), opt);
@@ -1052,7 +1171,7 @@ public class MainActivity extends Activity {
         if (opt.outWidth > 0 && opt.outHeight > 0) {
           int tw = (opt.outWidth + tileN - 1) / tileN;
           int th = (opt.outHeight + tileN - 1) / tileN;
-          total = tw * th * (realsr ? passes : passes * 5);
+          total = tw * th * passes;
         }
         int exit = -1;
         boolean timedOut = false;
@@ -1092,7 +1211,7 @@ public class MainActivity extends Activity {
               args.add("-s"); args.add("2");
             } else {
               args.add("-s"); args.add("2");
-              args.add("-n"); args.add("0");
+              args.add("-n"); args.add("-1");
             }
 
             ProcessBuilder pb = new ProcessBuilder(args);
@@ -1276,9 +1395,27 @@ public class MainActivity extends Activity {
     private static final int HIST_MAX = 30;
     private static final long HIST_MAX_BYTES = 200L * 1024 * 1024;
 
-    private File histDir() {
+    private boolean histTrashCleaned = false;
+
+    private synchronized File histDir() {
       File d = new File(getFilesDir(), "history");
       if (!d.isDirectory()) d.mkdirs();
+      /* 删除采用「先隔离 → 原子写索引 → 清隔离」；若进程在最后一步前中断，
+         重启后清掉残留的 .trash-*，不留孤儿文件 */
+      if (!histTrashCleaned) {
+        histTrashCleaned = true;
+        File[] fs = d.listFiles();
+        if (fs != null) {
+          try {
+            File base = d.getCanonicalFile();
+            for (File f : fs) {
+              if (!f.getName().startsWith(".trash-")) continue;
+              if (base.equals(f.getCanonicalFile().getParentFile())) f.delete();
+            }
+          } catch (Throwable ignore) {
+          }
+        }
+      }
       return d;
     }
 
@@ -1307,7 +1444,7 @@ public class MainActivity extends Activity {
       return new org.json.JSONArray();
     }
 
-    private synchronized void histWrite(org.json.JSONArray a) {
+    private synchronized boolean histWrite(org.json.JSONArray a) {
       /* 先写临时文件再原子 rename，避免进程中断把 index.json 截断成半截 JSON */
       File tmp = new File(histDir(), ".index.json.tmp");
       try {
@@ -1315,9 +1452,12 @@ public class MainActivity extends Activity {
           fo.write(a.toString().getBytes("UTF-8"));
           fo.flush();
         }
-        if (!tmp.renameTo(new File(histDir(), "index.json"))) tmp.delete();
+        boolean ok = tmp.renameTo(new File(histDir(), "index.json"));
+        if (!ok) tmp.delete();
+        return ok;
       } catch (Throwable ignore) {
         tmp.delete();
+        return false;
       }
     }
 
@@ -1443,32 +1583,44 @@ public class MainActivity extends Activity {
           + (th != null && th.isFile() ? th.length() : 0);
     }
 
-    private void makeThumb(File src, File out) {
+    private boolean makeThumb(File src, File out) {
       Bitmap bm = null, small = null;
       FileOutputStream fo = null;
+      boolean wrote = false;
       try {
         BitmapFactory.Options o = new BitmapFactory.Options();
         o.inJustDecodeBounds = true;
         BitmapFactory.decodeFile(src.getAbsolutePath(), o);
         int w = o.outWidth, h = o.outHeight;
-        if (w <= 0 || h <= 0) return;
+        if (w <= 0 || h <= 0) return false;
         int sample = 1;
         while (w / (sample * 2) >= 300 && h / (sample * 2) >= 300) sample *= 2;
         o.inJustDecodeBounds = false;
         o.inSampleSize = sample;
         bm = BitmapFactory.decodeFile(src.getAbsolutePath(), o);
-        if (bm == null) return;
+        if (bm == null) return false;
         int tw = 300, th = Math.max(1, Math.round(bm.getHeight() * 300f / bm.getWidth()));
         if (bm.getWidth() <= 300) { tw = bm.getWidth(); th = bm.getHeight(); }
         small = Bitmap.createScaledBitmap(bm, tw, th, true);
         fo = new FileOutputStream(out);
-        small.compress(Bitmap.CompressFormat.WEBP, 72, fo);
+        wrote = small.compress(Bitmap.CompressFormat.WEBP, 72, fo);
+        if (!wrote) {
+          try { fo.close(); } catch (IOException ignore) {}
+          fo = new FileOutputStream(out);
+          wrote = small.compress(Bitmap.CompressFormat.WEBP, 45, fo);
+        }
+        if (fo != null) fo.flush();
       } catch (Throwable ignore) {
       } finally {
         if (fo != null) try { fo.close(); } catch (IOException ignore) {}
         if (small != null && small != bm) small.recycle();
         if (bm != null) bm.recycle();
       }
+      if (!wrote) {
+        try { out.delete(); } catch (Throwable ignore) {}
+        return false;
+      }
+      return true;
     }
 
     @JavascriptInterface
@@ -1500,7 +1652,9 @@ public class MainActivity extends Activity {
         }
         long bytes = img.length();
         if (bytes < 64) { img.delete(); return ""; }
-        makeThumb(img, new File(dir, id + "-t.webp"));
+        if (!makeThumb(img, new File(dir, id + "-t.webp"))) {
+          Diag.warn("History", "缩略图生成失败，列表时回退原图", null);
+        }
 
         /* 元数据只取固定字段，先限长再解析，挡住超长 metaJson 经 JS 桥放大内存 */
         String meta = (metaJson == null || metaJson.isEmpty() || metaJson.length() > 16 * 1024)
@@ -1548,12 +1702,27 @@ public class MainActivity extends Activity {
         if (o == null || !validHistId(o.optString("id"))) continue;
         try {
           JSONObject c = new JSONObject(o.toString());
-          File t = safeHistFile(dir, o.optString("id") + "-t.webp");
-          if (t != null && t.exists()) {
-            byte[] tb = readAll(t);
-            if (tb != null && tb.length > 0) {
-              c.put("thumb", "data:image/webp;base64,"
-                  + Base64.encodeToString(tb, Base64.NO_WRAP));
+          String hid = o.optString("id");
+          File t = safeHistFile(dir, hid + "-t.webp");
+          byte[] tb = (t != null && t.exists()) ? readAll(t) : null;
+          if (tb != null && tb.length > 0) {
+            c.put("thumb", "data:image/webp;base64,"
+                + Base64.encodeToString(tb, Base64.NO_WRAP));
+          } else {
+            /* 缩略图缺失时回退读小体积原图，避免网格出现空白项；
+               大图仍由点击后的流式 URL 打开，不经 JS 桥搬 Base64 */
+            String ext = o.optString("ext", "png");
+            if ("upscaled.png".equals(ext)) ext = "png";
+            if (!"png".equals(ext) && !"webp".equals(ext)) ext = "png";
+            String mime = "webp".equals(ext) ? "image/webp" : "image/png";
+            File full = safeHistFile(dir, hid + "." + ext);
+            if (full != null && full.isFile() && full.length() > 0
+                && full.length() <= 256 * 1024) {
+              byte[] fb = readAll(full);
+              if (fb != null && fb.length > 0) {
+                c.put("thumb", "data:" + mime + ";base64,"
+                    + Base64.encodeToString(fb, Base64.NO_WRAP));
+              }
             }
           }
           out.put(c);
@@ -1697,19 +1866,47 @@ public class MainActivity extends Activity {
       }).start();
     }
 
+    private static void restoreTrash(ArrayList<File[]> pairs) {
+      for (int i = pairs.size() - 1; i >= 0; i--) {
+        File[] p = pairs.get(i);
+        try { p[1].renameTo(p[0]); } catch (Throwable ignore) {}
+      }
+    }
+
     @JavascriptInterface
-    public boolean historyDelete(String id) {
+    public synchronized boolean historyDelete(String id) {
       if (!validHistId(id)) return false;
       try {
         org.json.JSONArray a = histIndex();
         org.json.JSONArray b = new org.json.JSONArray();
+        boolean found = false;
         for (int i = 0; i < a.length(); i++) {
           JSONObject o = a.optJSONObject(i);
-          if (o == null || id.equals(o.optString("id"))) continue;
-          b.put(o);
+          if (o == null) continue;
+          if (id.equals(o.optString("id"))) found = true;
+          else b.put(o);
         }
-        histWrite(b);
-        histDropFiles(id);
+        if (!found) return true;
+        File dir = histDir();
+        File base = dir.getCanonicalFile();
+        String pa = id + ".", pb = id + "-t.";
+        ArrayList<File[]> pairs = new ArrayList<File[]>();
+        File[] fs = dir.listFiles();
+        if (fs != null) {
+          for (File f : fs) {
+            String n = f.getName();
+            if (!n.startsWith(pa) && !n.startsWith(pb)) continue;
+            if (!base.equals(f.getCanonicalFile().getParentFile())) continue;
+            File q = new File(dir, ".trash-" + n);
+            if (q.exists() && !q.delete()) { restoreTrash(pairs); return false; }
+            if (!f.renameTo(q)) { restoreTrash(pairs); return false; }
+            pairs.add(new File[] { f, q });
+          }
+        }
+        /* 先把文件同目录原子改名隔离，再原子写索引，最后删隔离文件；
+           任一步失败都把文件还原，避免「索引还在但原图已删」的死链 */
+        if (!histWrite(b)) { restoreTrash(pairs); return false; }
+        for (File[] p : pairs) p[1].delete();
         return true;
       } catch (Throwable e) {
         return false;
@@ -3541,9 +3738,19 @@ public class MainActivity extends Activity {
         pendingInstall = apk;
         pendingInstallNotified = false;
         prefs().edit().putString(K_PENDING_APK, apk.getAbsolutePath()).apply();
-        Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-            Uri.parse("package:" + getPackageName()));
-        startActivity(i);
+        try {
+          Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+              Uri.parse("package:" + getPackageName()));
+          startActivity(i);
+        } catch (Exception e) {
+          /* 个别厂商 ROM 没有这个设置页：别留着待装包，
+             否则每次回前台都会再跳一次并卡死安装流程 */
+          pendingInstall = null;
+          pendingInstallNotified = false;
+          prefs().edit().remove(K_PENDING_APK).apply();
+          emit("error", errOf("install", new IOException(
+              L10n.t(MainActivity.this, "err_unknown_source"))));
+        }
         return;
       }
       activeInstallPath = apk.getAbsolutePath();
@@ -3590,8 +3797,21 @@ public class MainActivity extends Activity {
     /* cache/update 里可能躺着已经下好、还没交给安装器的包：只保护那一个，
        其余照删，避免清完缓存后仍剩十几 MB 让用户以为没清干净。
        cache/ncnn 是正在跑的那一轮的输入/中间/结果文件：子进程写的是已经被 unlink
-       的 inode，收尾时 out.png 找不到，这一轮就被判成失败。推理在跑时一并跳过。 */
-    if (bridge != null && bridge.ncnnRunning) {
+       的 inode，收尾时 out.png 找不到，这一轮就被判成失败；已算完但还没交付/
+       保存到 filesDir 的结果图也在这一层，清掉就再也存不了。只有确认结果已
+       持久化到 filesDir 且没有在跑的任务时，才允许整层清掉。 */
+    File rf = (bridge == null) ? null : bridge.ncnnReadyFile;
+    boolean rfInCache = false;
+    if (rf != null) {
+      try {
+        rfInCache = rf.getCanonicalFile().getParentFile()
+            .equals(new File(getCacheDir(), "ncnn").getCanonicalFile());
+      } catch (Throwable ignore) {
+      }
+    }
+    boolean ncnnLive = bridge != null && (bridge.ncnnRunning
+        || bridge.ncnnResultJson != null || rfInCache);
+    if (ncnnLive) {
       deleteChildrenExcept(getCacheDir(), "update", "ncnn");
     } else {
       deleteChildrenExcept(getCacheDir(), "update");

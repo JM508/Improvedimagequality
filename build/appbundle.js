@@ -790,6 +790,13 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
   cursor: pointer; -webkit-tap-highlight-color: transparent;
 }
 .tool-hist-cell img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* 缩略图重建失败时不要留空白格：给个可辨认的占位，点击仍可打开大图 */
+.tool-hist-cell.is-nothumb::before {
+  content: "?"; position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 28px; font-weight: 600; color: var(--secondary, #8e8e93);
+}
+.tool-hist-cell.is-nothumb img { display: none; }
 .tool-hist-cap {
   position: absolute; left: 0; right: 0; bottom: 0; padding: 4px 7px;
   font-size: 10px; line-height: 1.3; text-align: left; color: #fff;
@@ -3944,7 +3951,8 @@ const SETTINGS_JS = `
       (function (it) {
         var cell = document.createElement("button");
         cell.type = "button";
-        cell.className = "tool-hist-cell" + (picked[it.id] ? " is-sel" : "");
+        cell.className = "tool-hist-cell" + (picked[it.id] ? " is-sel" : "")
+            + (!it.thumb ? " is-nothumb" : "");
         cell.setAttribute("aria-label", tr(picking ? "hist_pick_aria" : "hist_view_aria"));
         var im = document.createElement("img");
         im.alt = "";
@@ -4100,15 +4108,20 @@ const SETTINGS_JS = `
     var url = "";
     try { url = canvasEl.toDataURL("image/webp", 0.92); } catch (e) { url = ""; }
     if (!url || url.indexOf("data:image/webp") !== 0) {
-      try { url = canvasEl.toDataURL("image/png"); } catch (e2) { return; }
+      try { url = canvasEl.toDataURL("image/png"); } catch (e2) { url = ""; }
     }
     /* 超大图转出来的字符串太长，桥接会卡；降一档质量再试 */
     if (url.length > 12 * 1024 * 1024) {
-      try { url = canvasEl.toDataURL("image/webp", 0.8); } catch (e3) { return; }
+      try { url = canvasEl.toDataURL("image/webp", 0.8); } catch (e3) {}
     }
-    try {
-      window.WowNative.historySave(url, JSON.stringify(meta || {}));
-    } catch (e4) {}
+    if (!url || url.indexOf("data:") !== 0) {
+      toast(tr("toast_hist_save_fail"));
+      return;
+    }
+    var hid = "";
+    try { hid = window.WowNative.historySave(url, JSON.stringify(meta || {})) || ""; } catch (e4) {}
+    /* 原生返回空 id 表示写盘/索引失败，必须告诉用户，别静默丢图 */
+    if (!hid) toast(tr("toast_hist_save_fail"));
     loadHist();
   };
 

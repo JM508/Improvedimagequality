@@ -846,6 +846,77 @@ ok("H67 桌面本地服务 Host/一次性令牌/同源校验与 webRequest 注�
   && desktopTest.includes('["Host 为外域"')
   && desktopTest.includes('["缺少令牌"'));
 
+const i18n = read("build/i18n-data.js");
+ok("H68 历史保存失败有明确提示（前端检查返回值 + 11 语一致）",
+  bundle.includes('if (!hid) toast(tr("toast_hist_save_fail"));')
+  && bundle.includes('toast(tr("toast_hist_save_fail"));\n      return;')
+  && (i18n.match(/toast_hist_save_fail:/g) || []).length === 11);
+
+ok("H69 缩略图失败回退原图并有前端占位，不留空白历史项",
+  java.includes('private boolean makeThumb(File src, File out)')
+  && java.includes('wrote = small.compress(Bitmap.CompressFormat.WEBP, 45, fo)')
+  && java.includes('缩略图生成失败，列表时回退原图')
+  && java.includes('full.length() <= 256 * 1024')
+  && bundle.includes('+ (!it.thumb ? " is-nothumb" : "")')
+  && bundle.includes('.tool-hist-cell.is-nothumb::before'));
+
+ok("H70 历史删除两阶段原子：先隔离、原子写索引、再清隔离，失败可还原",
+  java.includes('private synchronized boolean histWrite(org.json.JSONArray a)')
+  && java.includes('boolean ok = tmp.renameTo(new File(histDir(), "index.json"));')
+  && java.includes('if (!histWrite(b)) { restoreTrash(pairs); return false; }')
+  && java.includes('private static void restoreTrash(ArrayList<File[]> pairs)')
+  && java.includes('File q = new File(dir, ".trash-" + n);')
+  && java.includes('if (!histTrashCleaned) {'));
+
+ok("H71 页面重建后恢复已取走的推理结果",
+  java.includes('private volatile String ncnnLastJson = null;')
+  && java.includes('public synchronized String ncnnLastResult()')
+  && java.includes('o.put("lastResultReady", lastReady);')
+  && tools.includes('function recoverNcnnLast()')
+  && tools.includes('} else if (st.lastResultReady && !state.busy) {')
+  && tools.includes('} else if (st.lastResultReady) {'));
+
+ok("H72 进程重建后从 filesDir+SP 恢复已取走结果，新一轮/取消同步作废",
+  java.includes('private static final String K_LAST_NCNN_JSON = "last_ncnn_result";')
+  && java.includes('private static final long LAST_NCNN_MAX_BYTES = 150L * 1024 * 1024;')
+  && java.includes('private File persistLastResult(File src)')
+  && java.includes('if (src.renameTo(dst)) return dst;')
+  && java.includes('private void clearLastResult()')
+  && java.includes('private void restoreLastResult()')
+  && java.includes('bridge.restoreLastResult();')
+  && (java.match(/clearLastResult\(\);/g) || []).length >= 4
+  && java.includes('o.put("url", HOST + "/__wow_ncnn/result.png?t=" + kept.lastModified());'));
+
+ok("H73 清缓存保护未保存的结果图，已持久化结果在 filesDir 不受影响",
+  java.includes('boolean rfInCache = false;')
+  && java.includes('boolean ncnnLive = bridge != null && (bridge.ncnnRunning')
+  && java.includes('|| bridge.ncnnResultJson != null || rfInCache);')
+  && java.includes('deleteChildrenExcept(getCacheDir(), "update", "ncnn");'));
+
+ok("H74 安装权限设置页无法跳转时清掉待装包，避免回前台反复跳转",
+  java.includes('Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,')
+  && java.includes('pendingInstall = null;\n          pendingInstallNotified = false;\n          prefs().edit().remove(K_PENDING_APK).apply();'));
+
+ok("H75 CUGAN/ESRGAN 进度按每 tile 一行估算，去掉错误的 5 遍乘数",
+  java.includes('int passes = scale / 2;')
+  && java.includes('total = tw * th * passes;')
+  && !java.includes('passes * 5')
+  && !java.includes('CUGAN -c 1 是 5 遍'));
+
+ok("H76 ncnnStartEx 仅接受 2/4 倍，-n -1 与随包 no-denoise 模型匹配",
+  java.includes('|| (scale != 2 && scale != 4))')
+  && java.includes('args.add("-n"); args.add("-1");')
+  && !java.includes('args.add("-n"); args.add("0");'));
+
+ok("H77 upscalejs 头部注释模型路径与实际资产一致，三处副本同步",
+  ['_appsrc/tools/upscale/upscalejs.es.js',
+   '_appbundle/tools/upscale/upscalejs.es.js',
+   'android-app/app/src/main/assets/tools/upscale/upscalejs.es.js']
+    .every((f) => read(f).startsWith('/* 本文件是 upscalejs v2.1.0 的构建产物')
+      && read(f).includes('realcugan_2x_nodenoise.onnx')
+      && !read(f).includes('denoise3x.onnx')
+      && read(f).includes('__feeds[n.inputNames[__fi]]=new fe("float32",new Float32Array([1]),[])')));
+
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(`回归断言: ${pass} 通过, ${fails.length} 失败`);
 if (fails.length) {

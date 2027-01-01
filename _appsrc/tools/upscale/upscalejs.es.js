@@ -1,5 +1,5 @@
 /* 本文件是 upscalejs v2.1.0 的构建产物，含两处本地补丁（升级库时需重新打）：
-   1) 新增 RealCUGAN 模型分支 → models/RealCUGAN/realcugan_2x_denoise3x.onnx（2×）
+   1) 新增 RealCUGAN 模型分支 → models/RealCUGAN/realcugan_2x_nodenoise.onnx（2×，与资产一致）
    2) 推理前给「非首个输入」补 float32 标量 1.0：Real-CUGAN 的 ONNX 图带第二个输入
       alpha（混合系数），原库只喂 inputNames[0]，会抛 input 'alpha' is missing。
    其余逻辑未改。 */

@@ -271,16 +271,14 @@
   /* 页面重建/返回前台时接住仍在跑的原生推理：
      原生子进程不随 WebView 销毁，进度会 push 到新页面；
      恢复宽高与模型、挂回回调，算完照常绘制，不白算一轮。 */
-  function recoverNcnnDone() {
-    stopTimer(); busy(false); notify(-1);
-    setCancelVisible(false);
-    var r = null;
-    try { r = JSON.parse(window.WowNative.ncnnResult()); } catch (e) {}
+  function applyNcnnResult(r, isLast) {
     if (!r || !r.ok) {
-      var em = (r && r.error) || "native fail";
-      say(em === "cancelled"
-        ? (window.__wowI18n ? window.__wowI18n.t("cancelled") : "已取消")
-        : friendlyInferError(em));
+      if (!isLast) {
+        var em = (r && r.error) || "native fail";
+        say(em === "cancelled"
+          ? (window.__wowI18n ? window.__wowI18n.t("cancelled") : "已取消")
+          : friendlyInferError(em));
+      }
       progress(0, false);
       state.busy = false; state.cancelled = false; setRunning(false);
       clearTaskMeta();
@@ -293,10 +291,12 @@
       return res.blob();
     }).then(function (b) { return createImageBitmap(b); }).then(function (bmp) {
       var f = FACTOR[pickModel()] || 2;
-      var cw = Math.max(1, Math.round(state.inW * f));
-      var ch = Math.max(1, Math.round(state.inH * f));
+      /* 页面重建后 taskMeta 可能还没恢复，直接用结果图尺寸兜底 */
+      var cw = state.inW > 0 ? Math.max(1, Math.round(state.inW * f)) : bmp.width;
+      var ch = state.inH > 0 ? Math.max(1, Math.round(state.inH * f)) : bmp.height;
       draw(bmp, cw, ch);
-      if (dimsEl) dimsEl.textContent = state.inW + " × " + state.inH + " → " + cw + " × " + ch
+      if (dimsEl) dimsEl.textContent = (state.inW > 0 ? state.inW : bmp.width) + " × "
+        + (state.inH > 0 ? state.inH : bmp.height) + " → " + cw + " × " + ch
         + (window.__wowI18n ? window.__wowI18n.t("t_times", { n: f }) : " (" + f + "x)");
       progress(100, true);
       state.busy = false; state.cancelled = false;
@@ -305,10 +305,26 @@
       try { bmp.close(); } catch (e) {}
     }).catch(function (err) {
       console.warn("recover result:", err);
-      say(friendlyInferError(err && err.message));
+      if (!isLast) say(friendlyInferError(err && err.message));
       progress(0, false);
       state.busy = false; state.cancelled = false; setRunning(false); clearTaskMeta();
     });
+  }
+
+  function recoverNcnnDone() {
+    stopTimer(); busy(false); notify(-1);
+    setCancelVisible(false);
+    var r = null;
+    try { r = JSON.parse(window.WowNative.ncnnResult()); } catch (e) {}
+    applyNcnnResult(r, false);
+  }
+
+  /* 页面重建后恢复已经取走、但页面内存丢失的成功结果 */
+  function recoverNcnnLast() {
+    if (!state.inW || !state.inH) restoreTaskMeta();
+    var r = null;
+    try { r = JSON.parse(window.WowNative.ncnnLastResult()); } catch (e) {}
+    if (r && r.ok) applyNcnnResult(r, true);
   }
 
   window.addEventListener("pagehide", function () {
@@ -334,6 +350,8 @@
       window.__wowNcnnDone = recoverNcnnDone;
       /* 原生已算完但完成回调在页面切换时丢了：主动取一次结果 */
       if (st.resultReady && !st.running) recoverNcnnDone();
+    } else if (st.lastResultReady && !state.busy) {
+      recoverNcnnLast();
     } else if (state.busy) {
       state.busy = false; state.cancelled = false;
       setRunning(false); setCancelVisible(false); progress(0, false);
@@ -1160,6 +1178,20 @@
   });
 
   syncModelUI();
+
+  /* 页面重建时 pageshow 可能早于本脚本注册，这里兜底恢复未取走或已取走的结果 */
+  (function () {
+    if (!window.WowNative || typeof window.WowNative.ncnnStatus !== "function") return;
+    var st = null;
+    try { st = JSON.parse(window.WowNative.ncnnStatus()); } catch (e) {}
+    if (!st || st.running || st.busy) return;
+    if (st.resultReady) {
+      window.__wowNcnnDone = recoverNcnnDone;
+      recoverNcnnDone();
+    } else if (st.lastResultReady) {
+      recoverNcnnLast();
+    }
+  })();
 
   /* 供探针读取状态（不参与业务逻辑） */
   window.__toolState = function () {
