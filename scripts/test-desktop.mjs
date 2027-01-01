@@ -20,6 +20,7 @@ const dialogs = [];
 const navHandlers = [];
 let openHandler = null;
 let downloadHandler = null;
+let webRequest = null;
 let winOpts = null;
 let loadUrl = null;
 let readyResolve;
@@ -33,7 +34,12 @@ const mockElectron = {
       this.webContents = {
         setWindowOpenHandler(fn) { openHandler = fn; },
         on(name, fn) { if (name === "will-navigate") navHandlers.push(fn); },
-        session: { on(name, fn) { if (name === "will-download") downloadHandler = fn; } },
+        session: {
+          on(name, fn) { if (name === "will-download") downloadHandler = fn; },
+          webRequest: {
+            onBeforeSendHeaders(filter, fn) { webRequest = { filter, fn }; },
+          },
+        },
       };
       this.loadURL = (u) => { loadUrl = u; };
       this.on = () => {};
@@ -74,10 +80,13 @@ for (let i = 0; i < 50 && !loadUrl; i++) {
 }
 assert.ok(loadUrl, "本地服务未启动或窗口未加载");
 
-const port = Number(new URL(loadUrl).port);
+const entryUrl = new URL(loadUrl);
+const port = Number(entryUrl.port);
+const token = entryUrl.searchParams.get("__wowt");
 assert.ok(port > 0, "端口应为随机分配");
-assert.equal(new URL(loadUrl).hostname, "127.0.0.1", "服务只能绑回环地址");
-assert.equal(new URL(loadUrl).pathname, "/tools/upscale/", "入口路径");
+assert.equal(entryUrl.hostname, "127.0.0.1", "服务只能绑回环地址");
+assert.equal(entryUrl.pathname, "/tools/upscale/", "入口路径");
+assert.ok(token && token.length >= 32, "入口应携带一次性启动令牌");
 
 /* 1. webPreferences 最小权限 */
 assert.equal(winOpts.webPreferences.nodeIntegration, false);
@@ -85,9 +94,12 @@ assert.equal(winOpts.webPreferences.contextIsolation, true);
 assert.equal(winOpts.webPreferences.sandbox, true);
 
 /* 2. 静态文件服务：正常入口 + CSP，路径穿越一律 403 */
-function get(rawPath) {
+function get(rawPath, headers) {
+  const h = headers === undefined
+    ? { Host: `127.0.0.1:${port}`, "X-Wow-Local-Token": token }
+    : headers;
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: "127.0.0.1", port, path: rawPath }, (res) => {
+    const req = http.request({ host: "127.0.0.1", port, path: rawPath, headers: h }, (res) => {
       let body = "";
       res.setEncoding("utf8");
       res.on("data", (c) => { body += c; });
@@ -97,8 +109,31 @@ function get(rawPath) {
     req.end();
   });
 }
-const entry = await get("/tools/upscale/");
-assert.equal(entry.status, 200, "入口应可访问");
+
+/* 2a. Host / 请求令牌 / 同源来源校验 */
+const goodHost = `127.0.0.1:${port}`;
+const entry = await get(`/tools/upscale/?__wowt=${token}`, { Host: goodHost });
+assert.equal(entry.status, 200, "带令牌的入口应可访问");
+assert.equal((await get("/tools/upscale/", { Host: goodHost, "X-Wow-Local-Token": token })).status,
+  200, "带请求头令牌的资源应可访问");
+for (const [name, p, h] of [
+  ["缺少令牌", "/tools/upscale/", { Host: goodHost }],
+  ["错误令牌", "/tools/upscale/", { Host: goodHost, "X-Wow-Local-Token": "wrong" }],
+  ["非入口只用 query 令牌", `/tools/upscale/index.html?__wowt=${token}`, { Host: goodHost }],
+  ["Host 为 localhost", "/tools/upscale/", { Host: `localhost:${port}`, "X-Wow-Local-Token": token }],
+  ["Host 为外域", "/tools/upscale/", { Host: "evil.example", "X-Wow-Local-Token": token }],
+  ["Origin 不同源", "/tools/upscale/", { Host: goodHost, "X-Wow-Local-Token": token, Origin: "https://evil.example" }],
+  ["Referer 不同源", "/tools/upscale/", { Host: goodHost, "X-Wow-Local-Token": token, Referer: "https://evil.example/" }],
+  ["跨站 Fetch-Site", "/tools/upscale/", { Host: goodHost, "X-Wow-Local-Token": token, "Sec-Fetch-Site": "cross-site" }],
+]) {
+  const r = await get(p, h);
+  assert.equal(r.status, 403, `${name} 应被拒: ${r.status}`);
+}
+assert.ok(webRequest && webRequest.filter.urls.includes(`http://127.0.0.1:${port}/*`));
+let injected = null;
+webRequest.fn({ requestHeaders: { "User-Agent": "test" } }, (d) => { injected = d.requestHeaders; });
+assert.equal(injected["X-Wow-Local-Token"], token, "webRequest 应注入一次性令牌");
+assert.equal(injected["User-Agent"], "test", "webRequest 应保留原请求头");
 assert.ok(entry.headers["content-security-policy"].includes("default-src 'self'"));
 assert.ok(entry.headers["content-security-policy"].includes("frame-ancestors 'none'"));
 for (const bad of [

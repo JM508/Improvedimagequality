@@ -1,0 +1,23 @@
+version: 2
+updates:
+  # npm 锁文件审计：desktop 端 Electron 与打包器依赖
+  - package-ecosystem: "npm"
+    directory: "/desktop"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+  # Gradle 依赖：androidx.webkit 等 Android 构建链
+  - package-ecosystem: "gradle"
+    directory: "/android-app"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+  # GitHub Actions 固定 SHA 的 action 版本更新
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5

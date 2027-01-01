@@ -797,6 +797,55 @@ ok("H62 通知标题限长 200 字符",
   java.includes('final String safeTitle = (title == null || title.length() <= 200)')
   && java.includes('.setContentTitle(safeTitle == null || safeTitle.isEmpty()'));
 
+ok("H63 无签名清单仅官方源兼容、已验签绝对优先、版本跨度与下载域名约束",
+  java.includes('h.equals("wow-blog.app.workbuddy.host") || h.equals("raw.githubusercontent.com")')
+  && java.includes('code > localCode + 5')
+  && java.includes('ManifestEntry best = bestVerified;')
+  && java.includes('if (best == null && bestCompat != null)')
+  && java.includes('e.official = isOfficialManifestUrl(url);'));
+
+ok("H64 历史删除/读取 ID 严格格式校验（禁点号与路径分隔符）",
+  java.includes('private static final Pattern HIST_ID = Pattern.compile("^[A-Za-z0-9_-]{6,64}$");')
+  && java.includes('if (!validHistId(id)) return false;')
+  && java.includes('if (!validHistId(id)) return;')
+  && java.includes('if (!validHistId(id)) return "";')
+  && java.includes('if (!validHistId(id)) return 0;'));
+
+ok("H65 诊断日志脱敏覆盖设备绝对路径、外置存储与 file URI",
+  diag.includes('replacePaths(out, APP_PATH, "<app>/")')
+  && diag.includes('replacePaths(out, SD_PATH, "<sdcard>/")')
+  && diag.includes('FILE_URI.matcher(out).replaceAll("file://<redacted>")')
+  && diag.includes('WIN_USER_PATH.matcher(out).replaceAll("<user-path>")')
+  && diag.includes('private static String maskLeaf(String raw, String prefix)'));
+
+const dependabot = read(".github/dependabot.yml");
+const ci = read(".github/workflows/code-check.yml");
+const wfUses = ["code-check.yml", "diag-issues.yml"]
+    .flatMap((f) => read(".github/workflows/" + f).split("\n"))
+    .filter((l) => /^\s*-?\s*uses:\s/.test(l));
+const gradle = ["android-app/app/build.gradle", "android-app/build.gradle"].map(read).join("\n");
+ok("H66 第三方依赖持续审计：Dependabot 三类生态 + 定时审计 + Action SHA 固定 + 无动态版本",
+  ['"npm"', '"gradle"', '"github-actions"'].every((e) => dependabot.includes(`package-ecosystem: ${e}`))
+  && dependabot.includes('interval: "weekly"')
+  && ci.includes("schedule:")
+  && wfUses.length > 0
+  && wfUses.every((l) => /@[0-9a-f]{40}\s*(#.*)?$/.test(l))
+  && !/["']([^"']+):[0-9.+a-zA-Z-]*\+["']|SNAPSHOT|latest\.release/.test(gradle));
+
+const desktopMain = read("desktop/main.js");
+const desktopTest = read("scripts/test-desktop.mjs");
+ok("H67 桌面本地服务 Host/一次性令牌/同源校验与 webRequest 注入",
+  desktopMain.includes('const LAUNCH_TOKEN = crypto.randomBytes(24).toString("hex");')
+  && desktopMain.includes('if (!localHost || req.headers.host !== localHost)')
+  && desktopMain.includes('(qToken === LAUNCH_TOKEN && u.pathname === ENTRY)')
+  && desktopMain.includes('|| headerToken === LAUNCH_TOKEN')
+  && desktopMain.includes('origin !== "http://" + localHost')
+  && desktopMain.includes('win.webContents.session.webRequest.onBeforeSendHeaders')
+  && desktopMain.includes('headers["X-Wow-Local-Token"] = LAUNCH_TOKEN;')
+  && desktopMain.includes('?__wowt=${LAUNCH_TOKEN}')
+  && desktopTest.includes('["Host 为外域"')
+  && desktopTest.includes('["缺少令牌"'));
+
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(`回归断言: ${pass} 通过, ${fails.length} 失败`);
 if (fails.length) {

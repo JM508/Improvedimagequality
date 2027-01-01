@@ -7,9 +7,14 @@
 
    服务只绑回环地址，端口随机，进程退出就关；HTML 响应注入与线上等价的 CSP。 */
 const { app, BrowserWindow, shell, Menu, dialog } = require("electron");
+const crypto = require("crypto");
 const path = require("path");
 const fs = require("fs");
 const http = require("http");
+
+/* 每次启动生成一次性令牌：主框架入口用 query 携带，后续所有同源资源请求
+   由主进程 webRequest 注入请求头。页面 JS 与外部本机进程都拿不到令牌。 */
+const LAUNCH_TOKEN = crypto.randomBytes(24).toString("hex");
 
 const ROOT = path.join(__dirname, "web");
 const ENTRY = "/tools/upscale/";
@@ -58,7 +63,45 @@ function resolvePath(urlPath) {
 
 function startServer() {
   return new Promise((resolve, reject) => {
+    let localHost = "";
     const server = http.createServer((req, res) => {
+      /* Host 必须精确等于绑定回环地址与随机端口，挡住 DNS rebinding：
+         恶意网页把域名解析到 127.0.0.1 后若不带正确 Host，请求直接 403 */
+      if (!localHost || req.headers.host !== localHost) {
+        res.writeHead(403).end("forbidden host");
+        return;
+      }
+      let u;
+      try {
+        u = new URL(req.url || "/", "http://" + localHost);
+      } catch (e) {
+        res.writeHead(403).end("bad request");
+        return;
+      }
+      const qToken = u.searchParams.get("__wowt");
+      const headerToken = req.headers["x-wow-local-token"];
+      /* 仅入口导航允许用 query 带令牌；其余请求必须带 webRequest 注入的头 */
+      const tokenOk = (qToken === LAUNCH_TOKEN && u.pathname === ENTRY)
+          || headerToken === LAUNCH_TOKEN;
+      if (!tokenOk) {
+        res.writeHead(403).end("forbidden token");
+        return;
+      }
+      const origin = req.headers.origin;
+      if (origin && origin !== "http://" + localHost) {
+        res.writeHead(403).end("forbidden origin");
+        return;
+      }
+      const referer = req.headers.referer;
+      if (referer && !referer.startsWith("http://" + localHost + "/")) {
+        res.writeHead(403).end("forbidden referer");
+        return;
+      }
+      const fetchSite = req.headers["sec-fetch-site"];
+      if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") {
+        res.writeHead(403).end("forbidden fetch-site");
+        return;
+      }
       const file = resolvePath(req.url || "/");
       if (!file) { res.writeHead(403).end("forbidden"); return; }
       fs.stat(file, (err, st) => {
@@ -94,7 +137,10 @@ function startServer() {
       });
     });
     server.on("error", reject);
-    server.listen(0, "127.0.0.1", () => resolve(server));
+    server.listen(0, "127.0.0.1", () => {
+      localHost = "127.0.0.1:" + server.address().port;
+      resolve(server);
+    });
   });
 }
 
@@ -133,6 +179,17 @@ function createWindow(port) {
     if (/^https?:/i.test(url)) shell.openExternal(url);
   });
 
+  /* 为发往本地服务的全部请求注入一次性令牌（主框架、fetch、wasm、blob worker 均覆盖），
+     页面脚本读不到该头，外部本机进程也无法自行构造合法请求 */
+  win.webContents.session.webRequest.onBeforeSendHeaders(
+    { urls: [`http://127.0.0.1:${port}/*`] },
+    (details, callback) => {
+      const headers = Object.assign({}, details.requestHeaders);
+      headers["X-Wow-Local-Token"] = LAUNCH_TOKEN;
+      callback({ requestHeaders: headers });
+    }
+  );
+
   /* 下载落到系统下载目录，完了告诉一声存在哪 */
   win.webContents.session.on("will-download", (event, item) => {
     item.once("done", (e, state) => {
@@ -147,7 +204,7 @@ function createWindow(port) {
     });
   });
 
-  win.loadURL(`http://127.0.0.1:${port}${ENTRY}`);
+  win.loadURL(`http://127.0.0.1:${port}${ENTRY}?__wowt=${LAUNCH_TOKEN}`);
   win.on("closed", () => { win = null; });
 }
 

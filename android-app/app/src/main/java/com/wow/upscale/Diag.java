@@ -126,6 +126,17 @@ public final class Diag {
   private static final Pattern BEARER = Pattern.compile("(?i)(\\bBearer\\s+)[A-Za-z0-9._\\-+/=:~]{8,}");
   private static final Pattern QUERY_KEY = Pattern.compile("(?i)([?&](?:key|api_key|apikey|token|access_token|sharecode)=)[^&\\s\"']+");
   private static final Pattern JSON_KEY = Pattern.compile("(?i)(\"(?:apiKey|api_key|authorization|x-api-key)\"\\s*:\\s*\")[^\"]+(\")");
+  /* 设备绝对路径与用户目录：ERROR/CRASH 自动上报会开成公开 Issue，
+     java.io 异常与堆栈常带 /data/user/0/<包名>/... 或外置存储全路径，
+     统一压成 <app>/文件名、<sdcard>/文件名，仅保留末级文件名便于定位 */
+  private static final Pattern APP_PATH = Pattern.compile(
+      "(?i)/data/(?:user/[0-9]+/|data/)[A-Za-z0-9._\\-]+(?:/[^\\s\"',;)\\]}]*)?");
+  private static final Pattern SD_PATH = Pattern.compile(
+      "(?i)(?:/storage/emulated/[0-9]+/|/mnt/sdcard/|/sdcard/)[^\\s\"',;)\\]}]*");
+  private static final Pattern FILE_URI = Pattern.compile(
+      "(?i)file://[^\\s\"',;)\\]}]+");
+  private static final Pattern WIN_USER_PATH = Pattern.compile(
+      "(?i)[A-Za-z]:\\\\(?:Users|Documents|Downloads|AppData)\\\\.{1,200}");
   private static final Pattern ENTRY = Pattern.compile(
       "^(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d{3}) \\[(\\w+)\\] ([^:]+): (.*)$");
 
@@ -451,7 +462,30 @@ public final class Diag {
     out = BEARER.matcher(out).replaceAll("$1***");
     out = QUERY_KEY.matcher(out).replaceAll("$1***");
     out = JSON_KEY.matcher(out).replaceAll("$1***$2");
+    out = replacePaths(out, APP_PATH, "<app>/");
+    out = replacePaths(out, SD_PATH, "<sdcard>/");
+    out = FILE_URI.matcher(out).replaceAll("file://<redacted>");
+    out = WIN_USER_PATH.matcher(out).replaceAll("<user-path>");
     return out;
+  }
+
+  /* 只保留最后一级文件名，抹掉包名、用户编号与中间目录层级 */
+  private static String maskLeaf(String raw, String prefix) {
+    String s = raw.replace('\\', '/');
+    int cut = s.lastIndexOf('/');
+    String leaf = cut >= 0 && cut + 1 < s.length() ? s.substring(cut + 1) : s;
+    if (leaf.length() > 64) leaf = leaf.substring(0, 64) + "…";
+    return prefix + leaf;
+  }
+
+  private static String replacePaths(String s, Pattern p, String prefix) {
+    Matcher m = p.matcher(s);
+    StringBuffer sb = new StringBuffer();
+    while (m.find()) {
+      m.appendReplacement(sb, Matcher.quoteReplacement(maskLeaf(m.group(), prefix)));
+    }
+    m.appendTail(sb);
+    return sb.toString();
   }
 
   public static String readRaw(Context ctx) {

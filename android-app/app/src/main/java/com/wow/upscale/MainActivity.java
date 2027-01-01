@@ -1321,9 +1321,16 @@ public class MainActivity extends Activity {
       }
     }
 
-    /* 空 id 会让 startsWith 恒真，把 index.json 一起删掉，必须挡住 */
+    /* 历史 id 只允许字母/数字/下划线/短横线，禁止点号与路径分隔符：
+       既挡住空 id 让 startsWith 恒真，也挡住 id 拼出额外后缀或伪造路径 */
+    private static final Pattern HIST_ID = Pattern.compile("^[A-Za-z0-9_-]{6,64}$");
+
+    private static boolean validHistId(String id) {
+      return id != null && HIST_ID.matcher(id).matches();
+    }
+
     private void histDropFiles(String id) {
-      if (id == null || id.isEmpty()) return;
+      if (!validHistId(id)) return;
       File dir = histDir();
       File[] fs = dir.listFiles();
       if (fs == null) return;
@@ -1428,7 +1435,7 @@ public class MainActivity extends Activity {
     }
 
     private static long histFileBytes(File dir, String id, String ext) {
-      if (id == null || id.isEmpty()) return 0;
+      if (!validHistId(id)) return 0;
       String e = (ext == null || ext.isEmpty()) ? "png" : ext;
       File img = safeHistFile(dir, id + "." + e);
       File th = safeHistFile(dir, id + "-t.webp");
@@ -1538,7 +1545,7 @@ public class MainActivity extends Activity {
       File dir = histDir();
       for (int i = 0; i < a.length(); i++) {
         JSONObject o = a.optJSONObject(i);
-        if (o == null) continue;
+        if (o == null || !validHistId(o.optString("id"))) continue;
         try {
           JSONObject c = new JSONObject(o.toString());
           File t = safeHistFile(dir, o.optString("id") + "-t.webp");
@@ -1559,6 +1566,7 @@ public class MainActivity extends Activity {
     /* 全图：点开大图时才取，避免列表一次搬几十兆 */
     @JavascriptInterface
     public String historyLoad(String id) {
+      if (!validHistId(id)) return "";
       try {
         org.json.JSONArray a = histIndex();
         for (int i = 0; i < a.length(); i++) {
@@ -1608,7 +1616,7 @@ public class MainActivity extends Activity {
       if (dot <= 0) return plain(404, "Not Found");
       String id = safeFileName(tail.substring(0, dot));
       String ext = safeFileName(tail.substring(dot + 1));
-      if (id.isEmpty() || !("png".equals(ext) || "webp".equals(ext))) return plain(404, "Not Found");
+      if (!validHistId(id) || !("png".equals(ext) || "webp".equals(ext))) return plain(404, "Not Found");
       org.json.JSONArray a = histIndex();
       boolean found = false;
       for (int i = 0; i < a.length(); i++) {
@@ -1639,7 +1647,7 @@ public class MainActivity extends Activity {
         @Override public void run() {
           final boolean[] ok = new boolean[1];
           String msg;
-          final String n = safeFileName(id);
+          final String n = validHistId(id) ? safeFileName(id) : "";
           File src = null;
           String ext = "png";
           if (n.isEmpty()) {
@@ -1691,6 +1699,7 @@ public class MainActivity extends Activity {
 
     @JavascriptInterface
     public boolean historyDelete(String id) {
+      if (!validHistId(id)) return false;
       try {
         org.json.JSONArray a = histIndex();
         org.json.JSONArray b = new org.json.JSONArray();
@@ -2903,6 +2912,39 @@ public class MainActivity extends Activity {
     });
   }
 
+  /* 无签名兼容路径仅限两条官方托管源：第三方代理源无法证明内容未被中转篡改，
+     在 .sig 尚未部署期间不参与「未验签」清单竞争；验签通过后代理源仍可正常采纳。 */
+  private static boolean isOfficialManifestUrl(String url) {
+    try {
+      URL u = new URL(url);
+      if (!"https".equalsIgnoreCase(u.getProtocol())) return false;
+      String h = u.getHost() == null ? "" : u.getHost().toLowerCase(Locale.US);
+      return h.equals("wow-blog.app.workbuddy.host") || h.equals("raw.githubusercontent.com");
+    } catch (Throwable ignore) {
+      return false;
+    }
+  }
+
+  /* 无签名兼容清单的最低可信约束：版本不得异常跳升，下载地址与 sha256 仍须合规。
+     已验签清单始终绝对优先，这条路径只用于线上尚未挂 .sig 时的向后兼容。 */
+  private boolean compatManifestOk(ManifestEntry e, int localCode) {
+    JSONObject m = e == null ? null : e.json;
+    if (m == null) return false;
+    int code = m.optInt("versionCode", 0);
+    String sha = m.optString("sha256", "");
+    String url = m.optString("url", "");
+    String ghUrl = m.optString("ghUrl", "");
+    if (code <= localCode || code > localCode + 5) return false;
+    if (!sha.matches("(?i)[0-9a-f]{64}")) return false;
+    try {
+      if (url.trim().isEmpty() || !allowedHost(new URL(url))) return false;
+      if (!ghUrl.trim().isEmpty() && !allowedHost(new URL(ghUrl))) return false;
+    } catch (Throwable ignore) {
+      return false;
+    }
+    return true;
+  }
+
   private static JSONObject errOf(String where, Exception e) {
     JSONObject o = new JSONObject();
     try {
@@ -2943,8 +2985,12 @@ public class MainActivity extends Activity {
     }
     pool.shutdown();
 
-    ManifestEntry best = null;
-    int bestCode = -1;
+    ManifestEntry bestVerified = null;
+    ManifestEntry bestCompat = null;
+    int bestVerifiedCode = -1;
+    int bestCompatCode = -1;
+    int compatDrop = 0;
+    int localCode = localVersionCode();
     Exception last = null;
     int srcFail = 0;
     Exception firstFail = null;
@@ -2965,10 +3011,19 @@ public class MainActivity extends Activity {
           Diag.warn("Update", "清单字段不全，忽略 versionCode=" + code, null);
           continue;
         }
-        /* 同版本号优先已验签来源；未验签的兼容清单绝不写入离线缓存 */
-        if (code > bestCode || (code == bestCode && e.verified && (best == null || !best.verified))) {
-          best = e;
-          bestCode = code;
+        if (e.verified) {
+          /* 验签通过的清单独立竞争，永远压过任何无签名兼容清单 */
+          if (code > bestVerifiedCode) {
+            bestVerified = e;
+            bestVerifiedCode = code;
+          }
+        } else if (e.official && compatManifestOk(e, localCode)) {
+          if (code > bestCompatCode) {
+            bestCompat = e;
+            bestCompatCode = code;
+          }
+        } else {
+          compatDrop++;
         }
       } catch (Exception e) {
         last = (e.getCause() instanceof Exception) ? (Exception) e.getCause() : e;
@@ -2989,9 +3044,20 @@ public class MainActivity extends Activity {
       Diag.warn("Update", "清单源失败 " + srcFail + "/" + submitted + " 条: "
           + shortReason(firstFail), null);
     }
+    if (compatDrop > 0) {
+      Diag.warn("Update", "忽略 " + compatDrop + " 条不符合兼容条件的无签名清单", null);
+    }
 
+    /* 已验签清单绝对优先；只有一条已验签都没有，才退回官方无签名兼容清单。
+       兼容清单不进离线缓存，且须通过官方源、版本跨度与下载域名约束。 */
+    ManifestEntry best = bestVerified;
+    if (best == null && bestCompat != null) {
+      best = bestCompat;
+      Diag.info("Update", "采用官方无签名兼容清单 v" + bestCompatCode + "（不写离线缓存）");
+    }
     if (best != null) {
-      Diag.info("Update", "清单取最高版本 " + bestCode);
+      Diag.info("Update", "清单取最高版本 " + best.json.optInt("versionCode", 0)
+          + (best.verified ? "（已验签）" : "（兼容模式）"));
       /* 只有 .sig 验签通过的清单才配进离线缓存：原始响应文本与签名一起落盘，
          兼容模式的无签名清单不写缓存，避免缓存被当作可信离线源 */
       if (best.verified && best.sig != null) {
@@ -3033,7 +3099,9 @@ public class MainActivity extends Activity {
     JSONObject json;
     String raw;
     String sig;
+    String url;
     boolean verified;
+    boolean official;
   }
 
   /* 带状态码的 HTTP 异常：区分「源尚未附带 .sig（404/410）」的兼容路径
@@ -3103,7 +3171,9 @@ public class MainActivity extends Activity {
     e.json = new JSONObject(raw);
     e.raw = raw;
     e.sig = verified ? sig : null;
+    e.url = url;
     e.verified = verified;
+    e.official = isOfficialManifestUrl(url);
     return e;
   }
 
