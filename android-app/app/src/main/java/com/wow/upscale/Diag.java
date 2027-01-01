@@ -502,7 +502,8 @@ public final class Diag {
       } catch (Exception ignore) {
       }
     }
-    int from = Math.max(0, items.size() - Math.max(1, limit));
+    /* 跨 JS 桥一次最多回传 500 条，避免超大 limit 把日志整包撑进 WebView */
+    int from = Math.max(0, items.size() - Math.min(500, Math.max(1, limit)));
     for (int i = items.size() - 1; i >= from; i--) arr.put(items.get(i));
     return arr.toString();
   }
@@ -589,8 +590,27 @@ public final class Diag {
     return sb.toString();
   }
 
+  /* 反馈 URL 硬上限：浏览器 / 系统 Intent / GitHub 对 GET query 都有长度限制，
+     中文经 URLEncoder 会膨胀到 9 字符/字，必须按编码后长度控预算 */
+  private static final int FEEDBACK_URL_MAX = 7800;
+
+  /* 按 Unicode 码点边界逐字编码，超预算即停，不会切在半个中文或代理对上 */
+  private static String encodeWithin(String s, int budget) throws IOException {
+    StringBuilder out = new StringBuilder();
+    int used = 0;
+    for (int i = 0; i < s.length();) {
+      int cp = s.codePointAt(i);
+      String enc = URLEncoder.encode(new String(Character.toChars(cp)), "UTF-8");
+      if (used + enc.length() > budget) break;
+      out.append(enc);
+      used += enc.length();
+      i += Character.charCount(cp);
+    }
+    return out.toString();
+  }
+
   /* GitHub Issue 预填：问题描述 / 复现步骤 / 环境信息 / 最近异常摘要。
-     最近异常只取最后 12 条非堆栈行，避免 URL 太长被浏览器截断。 */
+     按「完整 → 去异常摘要 → 按预算截断」逐级降级，保证 URL 不超上限、不被截断报错。 */
   public static String feedbackUrl(Context ctx, String extra) {
     String raw = readRaw(ctx);
     List<String> alerts = new ArrayList<>();
@@ -605,22 +625,34 @@ public final class Diag {
     for (int i = from; i < alerts.size(); i++) tail.append(alerts.get(i)).append('\n');
     String env = envHeader(ctx);
     String ex = safeExtra(extra);
+    /* 完整报告允许 4096 字符的运行参数；URL 场景留 1200 给正文与异常摘要 */
+    if (ex.length() > 1200) ex = ex.substring(0, 1200);
     if (!ex.isEmpty()) env += "\n运行参数: " + redact(ex);
 
-    String body = "### 问题描述\n"
+    String base = "### 问题描述\n"
         + "（请在此简要描述遇到的问题或异常现象）\n\n"
         + "### 复现步骤\n"
         + "1. \n"
         + "2. \n\n"
         + "### 环境信息\n"
         + "```text\n" + env + "\n```\n";
+    String tailBlock = "";
     if (tail.length() > 0) {
       String t = tail.toString();
-      if (t.length() > 1800) t = t.substring(t.length() - 1800);
-      body += "\n### 最近异常摘要（已自动脱敏）\n```text\n" + t + "```\n";
+      if (t.length() > 1200) t = t.substring(t.length() - 1200);
+      tailBlock = "\n### 最近异常摘要（已自动脱敏）\n```text\n" + t + "```\n";
     }
+    String urlBase = REPO_URL + "/issues/new?body=";
+    int budget = FEEDBACK_URL_MAX - urlBase.length();
     try {
-      return REPO_URL + "/issues/new?body=" + URLEncoder.encode(body, "UTF-8");
+      String full = base + tailBlock;
+      if (URLEncoder.encode(full, "UTF-8").length() <= budget) {
+        return urlBase + URLEncoder.encode(full, "UTF-8");
+      }
+      if (URLEncoder.encode(base, "UTF-8").length() <= budget) {
+        return urlBase + URLEncoder.encode(base, "UTF-8");
+      }
+      return urlBase + encodeWithin(base, budget);
     } catch (Exception e) {
       return REPO_URL + "/issues/new";
     }

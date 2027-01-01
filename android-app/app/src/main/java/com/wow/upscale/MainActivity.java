@@ -75,7 +75,12 @@ import java.net.HttpURLConnection;
 import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.net.UnknownHostException;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.security.KeyFactory;
 import java.security.MessageDigest;
 import java.security.PublicKey;
@@ -209,8 +214,10 @@ public class MainActivity extends Activity {
       GH_PROXIES[0] + UPDATE_MANIFEST_GH,
       GH_PROXIES[1] + UPDATE_MANIFEST_GH
   };
-  /* 最近一次成功读到的清单缓存：四条线路全断时至少还能展示版本说明 */
+  /* 最近一次「验签通过」的清单缓存：四条线路全断时才允许离线使用。
+     缓存连同签名原文一起存，读回时必须再次用内置公钥验签，防止缓存被改写成假清单 */
   private static final String K_LAST_MANIFEST = "last_update_manifest";
+  private static final String K_LAST_MANIFEST_SIG = "last_update_manifest_sig";
   /* 官方 APK 签名证书 SHA-256 固定，与 docs/signing.json 一致。
      清单与 sha256 都来自同一批托管源，源被劫持时两者会一起被换掉；
      只有把证书指纹写死在客户端，才能挡住「重签名的假升级包」。 */
@@ -229,6 +236,11 @@ public class MainActivity extends Activity {
          只留旧的 objects 域名会让逐跳白名单把 GitHub 下载线路整条拒掉 */
       "release-assets.githubusercontent.com",
       "raw.githubusercontent.com", "ghfast.top", "ghproxy.net"
+  };
+  /* 外部浏览器允许打开的域名：覆盖应用内全部外链入口（仓库、赞助、
+     网页版、Issue 反馈）。JS 桥一旦被注入，不能借 ACTION_VIEW 打开任意钓鱼站 */
+  private static final String[] OPEN_HOSTS = {
+      "github.com", "afdian.com", "wow-d9s.pages.dev", "wow-blog.app.workbuddy.host"
   };
 
   /* 系统弹出「允许安装未知应用」时，先把包记在这儿，回到前台再接着装。
@@ -1483,7 +1495,10 @@ public class MainActivity extends Activity {
         if (bytes < 64) { img.delete(); return ""; }
         makeThumb(img, new File(dir, id + "-t.webp"));
 
-        JSONObject m = new JSONObject(metaJson == null || metaJson.isEmpty() ? "{}" : metaJson);
+        /* 元数据只取固定字段，先限长再解析，挡住超长 metaJson 经 JS 桥放大内存 */
+        String meta = (metaJson == null || metaJson.isEmpty() || metaJson.length() > 16 * 1024)
+            ? "{}" : metaJson;
+        JSONObject m = new JSONObject(meta);
         JSONObject item = new JSONObject();
         item.put("id", id);
         item.put("ts", System.currentTimeMillis());
@@ -1493,7 +1508,8 @@ public class MainActivity extends Activity {
         item.put("h", m.optInt("h", 0));
         item.put("ow", m.optInt("ow", 0));
         item.put("oh", m.optInt("oh", 0));
-        item.put("name", m.optString("name", "upscaled"));
+        String nm = m.optString("name", "upscaled");
+        item.put("name", nm.length() > 128 ? nm.substring(0, 128) : nm);
         item.put("bytes", bytes);
         item.put("mime", mime);
         item.put("ext", ext);
@@ -1777,8 +1793,23 @@ public class MainActivity extends Activity {
     @JavascriptInterface
     public String openUrl(String url) {
       try {
-        Uri u = Uri.parse(url == null ? "" : url.trim());
-        if (!"https".equalsIgnoreCase(u.getScheme())) return L10n.t(MainActivity.this, "err_https_only");
+        if (url == null || url.length() > 8192) {
+          return L10n.t(MainActivity.this, "err_host_not_allowed", "url", "");
+        }
+        String s = url.trim();
+        Uri u = Uri.parse(s);
+        /* https + 禁止 userInfo：挡住 https://github.com@evil.com 这类视觉欺骗 */
+        if (!"https".equalsIgnoreCase(u.getScheme()) || u.getUserInfo() != null) {
+          return L10n.t(MainActivity.this, "err_https_only");
+        }
+        String h = u.getHost();
+        if (h == null) return L10n.t(MainActivity.this, "err_host_not_allowed", "url", "");
+        h = h.toLowerCase(Locale.US);
+        boolean ok = false;
+        for (String host : OPEN_HOSTS) {
+          if (h.equals(host) || h.endsWith("." + host)) { ok = true; break; }
+        }
+        if (!ok) return L10n.t(MainActivity.this, "err_host_not_allowed", "url", h);
         Intent i = new Intent(Intent.ACTION_VIEW, u);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         startActivity(i);
@@ -2065,6 +2096,8 @@ public class MainActivity extends Activity {
       if (!prefs().getBoolean(K_NOTIF, false)) return;
       if (pct < 0) { cancelNotif(); return; }
       if (!canNotify()) return;
+      final String safeTitle = (title == null || title.length() <= 200)
+          ? title : title.substring(0, 200);
       runOnUiThread(new Runnable() {
         @Override
         public void run() {
@@ -2080,8 +2113,8 @@ public class MainActivity extends Activity {
                 ? new Notification.Builder(MainActivity.this, CH_PROGRESS)
                 : new Notification.Builder(MainActivity.this);
             b.setSmallIcon(android.R.drawable.stat_sys_download)
-                .setContentTitle(title == null || title.isEmpty()
-                    ? L10n.t(MainActivity.this, "notif_title") : title)
+                .setContentTitle(safeTitle == null || safeTitle.isEmpty()
+                    ? L10n.t(MainActivity.this, "notif_title") : safeTitle)
                 .setContentIntent(pi)
                 .setOngoing(pct < 100)
                 .setOnlyAlertOnce(true);
@@ -2896,13 +2929,13 @@ public class MainActivity extends Activity {
     ExecutorService pool = Executors.newFixedThreadPool(sources.size());
     /* 按「谁先完成」收集，不按提交顺序：按提交顺序逐个 get 的话，
        第一条镜像卡到超时就会把后面早已秒回的 GitHub 结果一起丢掉。 */
-    CompletionService<JSONObject> completed = new ExecutorCompletionService<JSONObject>(pool);
+    CompletionService<ManifestEntry> completed = new ExecutorCompletionService<ManifestEntry>(pool);
     int submitted = 0;
     for (final String u : sources) {
       if (u == null || u.trim().isEmpty()) continue;
-      completed.submit(new Callable<JSONObject>() {
+      completed.submit(new Callable<ManifestEntry>() {
         @Override
-        public JSONObject call() throws Exception {
+        public ManifestEntry call() throws Exception {
           return fetchJsonOnce(u, sigStat);
         }
       });
@@ -2910,7 +2943,7 @@ public class MainActivity extends Activity {
     }
     pool.shutdown();
 
-    JSONObject best = null;
+    ManifestEntry best = null;
     int bestCode = -1;
     Exception last = null;
     int srcFail = 0;
@@ -2919,9 +2952,10 @@ public class MainActivity extends Activity {
       long wait = deadline - System.currentTimeMillis();
       if (wait <= 0) break;
       try {
-        Future<JSONObject> f = completed.poll(wait, TimeUnit.MILLISECONDS);
+        Future<ManifestEntry> f = completed.poll(wait, TimeUnit.MILLISECONDS);
         if (f == null) break;
-        JSONObject m = f.get();
+        ManifestEntry e = f.get();
+        JSONObject m = e.json;
         int code = m.optInt("versionCode", 0);
         String sha = m.optString("sha256", "");
         String apkUrl = m.optString("url", "");
@@ -2931,8 +2965,9 @@ public class MainActivity extends Activity {
           Diag.warn("Update", "清单字段不全，忽略 versionCode=" + code, null);
           continue;
         }
-        if (code > bestCode) {
-          best = m;
+        /* 同版本号优先已验签来源；未验签的兼容清单绝不写入离线缓存 */
+        if (code > bestCode || (code == bestCode && e.verified && (best == null || !best.verified))) {
+          best = e;
           bestCode = code;
         }
       } catch (Exception e) {
@@ -2957,27 +2992,48 @@ public class MainActivity extends Activity {
 
     if (best != null) {
       Diag.info("Update", "清单取最高版本 " + bestCode);
-      try {
-        prefs().edit().putString(K_LAST_MANIFEST, best.toString()).apply();
-      } catch (Exception ignore) {
+      /* 只有 .sig 验签通过的清单才配进离线缓存：原始响应文本与签名一起落盘，
+         兼容模式的无签名清单不写缓存，避免缓存被当作可信离线源 */
+      if (best.verified && best.sig != null) {
+        try {
+          prefs().edit().putString(K_LAST_MANIFEST, best.raw)
+              .putString(K_LAST_MANIFEST_SIG, best.sig).apply();
+        } catch (Exception ignore) {
+        }
       }
-      return best;
+      return best.json;
     }
-    /* 四条线路全断：退回上次成功读到的清单，离线时至少能看到版本说明 */
+    /* 四条线路全断：只读回「已验签」缓存，读回时对原始文本再次验签，
+       验签不过或字段不全一律丢弃，绝不让未验签缓存触发离线更新 */
     try {
       String cached = prefs().getString(K_LAST_MANIFEST, "");
-      if (cached != null && cached.length() > 0) {
+      String sig = prefs().getString(K_LAST_MANIFEST_SIG, "");
+      if (cached != null && cached.length() > 0
+          && verifyManifestSig(cached.getBytes("UTF-8"), sig)) {
         JSONObject m = new JSONObject(cached);
         if (m.optInt("versionCode", 0) > 0
             && m.optString("sha256", "").length() >= 32
             && !m.optString("url", "").trim().isEmpty()) {
-          Diag.warn("Update", "清单线路全断，使用本地缓存", null);
+          Diag.warn("Update", "清单线路全断，使用已验签本地缓存", null);
           return m;
         }
+      }
+      if (cached != null && cached.length() > 0) {
+        Diag.warn("Update", "本地清单缓存验签失败，已忽略", null);
+        prefs().edit().remove(K_LAST_MANIFEST).remove(K_LAST_MANIFEST_SIG).apply();
       }
     } catch (Exception ignore) {
     }
     throw (last != null) ? last : new IOException(L10n.t("err_no_manifest_sources"));
+  }
+
+  /* 单条清单源的结果：raw 是签名时的原始响应字节文本，必须与 sig 配对缓存，
+     不能拿 JSONObject.toString() 重新序列化后再验签（键序/空白会变）。 */
+  private static final class ManifestEntry {
+    JSONObject json;
+    String raw;
+    String sig;
+    boolean verified;
   }
 
   /* 带状态码的 HTTP 异常：区分「源尚未附带 .sig（404/410）」的兼容路径
@@ -3013,7 +3069,7 @@ public class MainActivity extends Activity {
     }
   }
 
-  private JSONObject fetchJsonOnce(String url, int[] sigStat) throws Exception {
+  private ManifestEntry fetchJsonOnce(String url, int[] sigStat) throws Exception {
     String v = "v=" + System.currentTimeMillis();
     byte[] body = fetchBytesChecked(new URL(
         url + (url.indexOf('?') >= 0 ? "&" : "?") + v), 0, MANIFEST_TIMEOUT_MS);
@@ -3037,10 +3093,18 @@ public class MainActivity extends Activity {
         if (sigStat != null) sigStat[1]++;
       }
     }
-    if (sigBytes != null && !verifyManifestSig(body, new String(sigBytes, "UTF-8").trim())) {
+    String sig = sigBytes == null ? null : new String(sigBytes, "UTF-8").trim();
+    boolean verified = sig != null && verifyManifestSig(body, sig);
+    if (sig != null && !verified) {
       throw new IOException(L10n.t("err_manifest_sig"));
     }
-    return new JSONObject(new String(body, "UTF-8"));
+    String raw = new String(body, "UTF-8");
+    ManifestEntry e = new ManifestEntry();
+    e.json = new JSONObject(raw);
+    e.raw = raw;
+    e.sig = verified ? sig : null;
+    e.verified = verified;
+    return e;
   }
 
   /* 清单源同样只允许白名单 https 域名，逐跳校验重定向，
@@ -3307,6 +3371,19 @@ public class MainActivity extends Activity {
     return false;
   }
 
+  /* 待装包恢复路径必须落在 cache/update 内、是 .apk 且不是符号链接：
+     防止 SharedPreferences 中的路径被改写成任意文件后交给系统安装器 */
+  private boolean isPendingApkPath(File f) {
+    try {
+      if (f == null || !f.getName().endsWith(".apk")) return false;
+      if (!Files.isRegularFile(f.toPath(), LinkOption.NOFOLLOW_LINKS)) return false;
+      File root = new File(getCacheDir(), "update").getCanonicalFile();
+      return f.getCanonicalPath().startsWith(root.getPath() + File.separator);
+    } catch (Exception e) {
+      return false;
+    }
+  }
+
   /* 删掉 cache/update 里已经不用的安装包。
      启动自动清理（includeSame=false）只删严格旧版和无法解析的残包；
      用户主动清旧包（includeSame=true）时连当前版本的安装残留也清掉。
@@ -3385,7 +3462,7 @@ public class MainActivity extends Activity {
   /* Android 8 起装 APK 要先有「安装未知应用」授权；没有就先跳系统开关页 */
   private void installApk(File apk) {
     try {
-      if (apk == null || !apk.isFile() || apk.length() <= 0) {
+      if (apk == null || !isPendingApkPath(apk) || apk.length() <= 0) {
         emit("error", errOf("install",
           new IOException(L10n.t(MainActivity.this, "err_apk_missing"))));
         return;
@@ -3467,8 +3544,15 @@ public class MainActivity extends Activity {
   }
 
   private static long dirSize(File f) {
-    if (f == null || !f.exists()) return 0;
-    if (f.isFile()) return f.length();
+    if (f == null) return 0;
+    /* 不跟随符号链接：软链既不计入体积，也不会被自指软链带进递归死循环 */
+    BasicFileAttributes a;
+    try {
+      a = Files.readAttributes(f.toPath(), BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+    } catch (Throwable ignore) {
+      return 0;
+    }
+    if (a.isSymbolicLink() || !a.isDirectory()) return a.isRegularFile() ? a.size() : 0;
     File[] kids = f.listFiles();
     if (kids == null) return 0;
     long n = 0;
@@ -3498,17 +3582,45 @@ public class MainActivity extends Activity {
 
   private static void deleteTree(File f) {
     if (f == null) return;
-    /* 符号链接只删链接本身，不跟随进外部目录 */
+    final Path root;
     try {
-      if (Files.isSymbolicLink(f.toPath())) { f.delete(); return; }
+      root = f.toPath();
+      BasicFileAttributes a = Files.readAttributes(root,
+          BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+      /* 入口是软链只删链接；普通文件直接删；只有真实目录才递归 */
+      if (!a.isDirectory()) {
+        Files.deleteIfExists(root);
+        return;
+      }
     } catch (Throwable ignore) {
       return;
     }
-    if (f.isDirectory()) {
-      File[] kids = f.listFiles();
-      if (kids != null) for (File k : kids) deleteTree(k);
+    /* 不传 FOLLOW_LINKS：目录内符号链接按普通文件 visitFile 处理，只删链接本身。
+       walkFileTree 基于已打开的目录 fd 遍历，避免 lstat 与 listFiles 之间被替换成
+       指向外部目录的软链（TOCTOU）而递归删到边界外。 */
+    try {
+      Files.walkFileTree(root, new SimpleFileVisitor<Path>() {
+        @Override
+        public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+          try { Files.deleteIfExists(file); } catch (IOException ignore) {}
+          return FileVisitResult.CONTINUE;
+        }
+
+        @Override
+        public FileVisitResult visitFileFailed(Path file, IOException e) {
+          return FileVisitResult.CONTINUE;
+        }
+
+        @Override
+        public FileVisitResult postVisitDirectory(Path dir, IOException e) {
+          if (e == null) {
+            try { Files.deleteIfExists(dir); } catch (IOException ignore) {}
+          }
+          return FileVisitResult.CONTINUE;
+        }
+      });
+    } catch (Throwable ignore) {
     }
-    f.delete();
   }
 
   /* 保存目录里只保留当前这一版安装包副本，清掉本应用之前留下的
@@ -4020,9 +4132,9 @@ public class MainActivity extends Activity {
     /* 进程被回收过的话字段是空的，从磁盘把待装的包捞回来 */
     if (pendingInstall == null) {
       String p = prefs().getString(K_PENDING_APK, "");
-      if (!p.isEmpty()) {
+      if (p != null && !p.isEmpty()) {
         File f = new File(p);
-        if (f.exists()) {
+        if (isPendingApkPath(f)) {
           pendingInstall = f;
         } else {
           prefs().edit().remove(K_PENDING_APK).apply();

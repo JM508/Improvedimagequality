@@ -541,7 +541,7 @@ ok("H20 下载 .part 临时文件与残留清理",
   java.includes('out.getName() + ".part"')
   && java.includes("part.renameTo(out)")
   && java.includes('endsWith(".part") || name.endsWith(".tmp")')
-  && java.includes('if (Files.isSymbolicLink(f.toPath())) { f.delete(); return; }')
+  && java.includes('BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS')
   && java.includes('err_download_rename'));
 ok("H21 弱网诊断上报指数退避",
   ["REPORT_BACKOFF_BASE_MS = 30 * 1000L", "REPORT_BACKOFF_MAX_MS = 30 * 60 * 1000L",
@@ -751,6 +751,51 @@ ok("H54 清单 .sig 404/410 降为 INFO，签名与并发源失败按轮次汇�
   && java.includes('Diag.warn("Update", "清单源失败 " + srcFail + "/" + submitted')
   && !java.includes('Diag.warn("Update", "清单源失败: " + e.getMessage()')
   && !java.includes('Diag.warn("Update", "清单未附带签名或签名读取失败'));
+
+ok("H55 更新清单离线缓存必须与原始签名一起落盘且读回验签",
+  java.includes('private static final String K_LAST_MANIFEST_SIG = "last_update_manifest_sig";')
+  && java.includes('if (best.verified && best.sig != null)')
+  && java.includes('prefs().edit().putString(K_LAST_MANIFEST, best.raw)')
+  && java.includes('.putString(K_LAST_MANIFEST_SIG, best.sig).apply();')
+  && java.includes('verifyManifestSig(cached.getBytes("UTF-8"), sig)')
+  && !java.includes('putString(K_LAST_MANIFEST, best.toString())'));
+
+ok("H56 deleteTree 以 NOFOLLOW_LINKS 遍历目录，不跟随目录内软链递归",
+  java.includes('Files.readAttributes(root,\n          BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS)')
+  && java.includes('Files.walkFileTree(root, new SimpleFileVisitor<Path>()')
+  && !java.includes('if (kids != null) for (File k : kids) deleteTree(k);')
+  && java.includes('a.isSymbolicLink() || !a.isDirectory()'));
+
+ok("H57 反馈 URL 按编码后长度控预算，绝不超 GET URL 上限",
+  diag.includes('private static final int FEEDBACK_URL_MAX = 7800;')
+  && diag.includes('private static String encodeWithin(String s, int budget)')
+  && diag.includes('URLEncoder.encode(full, "UTF-8").length() <= budget')
+  && diag.includes('return urlBase + encodeWithin(base, budget);'));
+
+ok("H58 外部浏览器入口限 https 白名单域名、长度与 userInfo 防钓鱼",
+  java.includes('private static final String[] OPEN_HOSTS = {')
+  && java.includes('url.length() > 8192')
+  && java.includes('u.getUserInfo() != null')
+  && java.includes('for (String host : OPEN_HOSTS)')
+  && java.includes('L10n.t(MainActivity.this, "err_host_not_allowed", "url", h)'));
+
+ok("H59 待装包恢复与安装均校验 cache/update canonical 边界且拒绝软链",
+  java.includes('private boolean isPendingApkPath(File f)')
+  && java.includes('Files.isRegularFile(f.toPath(), LinkOption.NOFOLLOW_LINKS)')
+  && java.includes('return f.getCanonicalPath().startsWith(root.getPath() + File.separator);')
+  && java.includes('if (apk == null || !isPendingApkPath(apk)')
+  && java.includes('if (isPendingApkPath(f))'));
+
+ok("H60 历史元数据入口限长 16KB、名称限长 128 字符",
+  java.includes('metaJson.length() > 16 * 1024')
+  && java.includes('nm.length() > 128 ? nm.substring(0, 128) : nm'));
+
+ok("H61 诊断条目跨桥一次最多回传 500 条",
+  diag.includes('Math.min(500, Math.max(1, limit))'));
+
+ok("H62 通知标题限长 200 字符",
+  java.includes('final String safeTitle = (title == null || title.length() <= 200)')
+  && java.includes('.setContentTitle(safeTitle == null || safeTitle.isEmpty()'));
 
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(`回归断言: ${pass} 通过, ${fails.length} 失败`);
