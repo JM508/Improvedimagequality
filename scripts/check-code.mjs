@@ -634,11 +634,11 @@ ok("H33 恢复任务不拼 CSS 选择器且缩略图读取设 256KB 上限",
   && !tools.includes("querySelector('input[name=\"tol-model\"][value=\"' + m.model")
   && java.includes('if (len <= 0 || len > 256L * 1024) return null;')
   && !java.includes('len > 512L * 1024 * 1024'));
-ok("H34 诊断自动上报默认关闭且隐私告知十一语齐备",
-  diag.includes('getBoolean(K_REPORT, false)')
-  && bundle.includes('return v === null ? false : v === "1";')
-  && bundle.includes('aria-checked="false" aria-label="有异常自动上报"')
-  && langs.every((l) => /默认不自动上报|預設不自動上報|off by default|既定でオフ|desactivado por defecto|बंद है|отключена|désactivé|desativado|tắt theo mặc định|dinonaktifkan secara default/.test(I18N[l].ob_terms_p2)));
+ok("H34 诊断自动上报默认开启且隐私告知十一语齐备",
+  diag.includes('getBoolean(K_REPORT, true)')
+  && bundle.includes('return v === null ? true : v === "1";')
+  && bundle.includes('aria-checked="true" aria-label="有异常自动上报"')
+  && langs.every((l) => /默认自动上报|預設自動上報|on by default|既定でオン|activado por defecto|चालू है|включена|activé par défaut|ativado por padrão|bật theo mặc định|diaktifkan secara default/.test(I18N[l].ob_terms_p2)));
 ok("H35 SAF 持久化写权限实时校验与失效提示十一语齐备",
   java.includes('private boolean hasTreeWrite(Uri tree)')
   && java.includes('getPersistedUriPermissions()')
@@ -677,8 +677,8 @@ ok("H41 未授予安装权限时保留待装包，授权后直接续装",
   && java.includes('/* 从系统开关页回来但还没给权限：保留包与待安装标记'));
 ok("H42 诊断日志自动上报开关与实际默认值一致",
   diag.includes('.append(" / 异常自动上报=").append(autoReport(ctx) ? "开" : "关")')
-  && !diag.includes('p.getBoolean(K_REPORT, true)')
-  && diag.includes('getBoolean(K_REPORT, false)'));
+  && !diag.includes('p.getBoolean(K_REPORT, false)')
+  && diag.includes('getBoolean(K_REPORT, true)'));
 
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(`回归断言: ${pass} 通过, ${fails.length} 失败`);

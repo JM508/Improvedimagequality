@@ -1442,7 +1442,7 @@ const SETTINGS_HTML = (aboutList) => `
       <button type="button" class="st-hist-pick" id="st-diag-clear">清空</button>
     </header>
     <div class="st-body">
-      <p class="st-diag-desc">日志只保存在本机，上限 256 KB 自动滚动覆盖；写盘前已自动脱敏令牌与密钥。开启「有异常自动上报」后，错误与崩溃会以脱敏摘要发送给开发者。</p>
+      <p class="st-diag-desc">日志只保存在本机，上限 256 KB 自动滚动覆盖；写盘前已自动脱敏令牌与密钥。「有异常自动上报」默认开启，错误与崩溃会以脱敏摘要发送给开发者，可在设置中关闭。</p>
       <div class="st-card st-diag-opt" id="st-diag-opt">
         <div class="st-row">
           <span class="st-row-t is-col">
@@ -1450,7 +1450,7 @@ const SETTINGS_HTML = (aboutList) => `
             <span class="st-row-s">出现错误或崩溃时自动发送脱敏摘要，帮助定位问题</span>
           </span>
           <button type="button" class="st-sw" id="st-sw-autoreport" role="switch"
-                  aria-checked="false" aria-label="有异常自动上报"><span class="st-sw-k"></span></button>
+                  aria-checked="true" aria-label="有异常自动上报"><span class="st-sw-k"></span></button>
         </div>
       </div>
       <button type="button" class="st-diag-fold" id="st-diag-env-toggle" aria-expanded="false"
@@ -3059,7 +3059,7 @@ const SETTINGS_JS = `
     if (list) list.hidden = !diagLogOpen || list.children.length === 0;
   });
 
-  /* 有异常自动上报：隐私优先，默认关。状态存原生 SharedPreferences，
+  /* 有异常自动上报：默认开，在设置页可关闭。状态存原生 SharedPreferences，
      没有原生通道（桌面版）时退到 localStorage。 */
   var REPORT_KEY = "wow.upscale.autoReportDiag";
   var swReport = document.getElementById("st-sw-autoreport");
@@ -3069,7 +3069,7 @@ const SETTINGS_JS = `
     }
     try {
       var v = window.localStorage.getItem(REPORT_KEY);
-      return v === null ? false : v === "1";
+      return v === null ? true : v === "1";
     } catch (e) { return false; }
   }
   function setReport(on) {

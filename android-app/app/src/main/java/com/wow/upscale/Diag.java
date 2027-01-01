@@ -699,10 +699,9 @@ public final class Diag {
     ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putBoolean(K_AUTO, on).apply();
   }
 
-  /* 异常自动上报开关。默认关，用户在设置页主动开启 */
+  /* 异常自动上报开关。默认开，用户可在设置页关闭 */
   public static boolean autoReport(Context ctx) {
-    /* 隐私优先：诊断自动上报默认关闭，用户可在设置中主动开启 */
-    return ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean(K_REPORT, false);
+    return ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean(K_REPORT, true);
   }
 
   public static void setAutoReport(Context ctx, boolean on) {
