@@ -908,14 +908,19 @@ ok("H76 ncnnStartEx 仅接受 2/4 倍，-n -1 与随包 no-denoise 模型匹配"
   && java.includes('args.add("-n"); args.add("-1");')
   && !java.includes('args.add("-n"); args.add("0");'));
 
-ok("H77 upscalejs 头部注释模型路径与实际资产一致，三处副本同步",
-  ['_appsrc/tools/upscale/upscalejs.es.js',
-   '_appbundle/tools/upscale/upscalejs.es.js',
-   'android-app/app/src/main/assets/tools/upscale/upscalejs.es.js']
-    .every((f) => read(f).startsWith('/* 本文件是 upscalejs v2.1.0 的构建产物')
-      && read(f).includes('realcugan_2x_nodenoise.onnx')
-      && !read(f).includes('denoise3x.onnx')
-      && read(f).includes('__feeds[n.inputNames[__fi]]=new fe("float32",new Float32Array([1]),[])')));
+/* _appbundle/ 是 .gitignore 的本地构建缓存，CI 干净检出时不存在，不能作为断言前提 */
+const upscaleCopies = [
+  '_appsrc/tools/upscale/upscalejs.es.js',
+  'android-app/app/src/main/assets/tools/upscale/upscalejs.es.js'
+];
+if (fs.existsSync(path.join(ROOT, '_appbundle/tools/upscale/upscalejs.es.js'))) {
+  upscaleCopies.push('_appbundle/tools/upscale/upscalejs.es.js');
+}
+ok("H77 upscalejs 头部注释模型路径与实际资产一致，源码与资产副本同步",
+  upscaleCopies.every((f) => read(f).startsWith('/* 本文件是 upscalejs v2.1.0 的构建产物')
+    && read(f).includes('realcugan_2x_nodenoise.onnx')
+    && !read(f).includes('denoise3x.onnx')
+    && read(f).includes('__feeds[n.inputNames[__fi]]=new fe("float32",new Float32Array([1]),[])')));
 
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(`回归断言: ${pass} 通过, ${fails.length} 失败`);
