@@ -75,7 +75,12 @@ import java.net.HttpURLConnection;
 import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.net.UnknownHostException;
+import java.nio.file.Files;
+import java.security.KeyFactory;
 import java.security.MessageDigest;
+import java.security.PublicKey;
+import java.security.Signature;
+import java.security.spec.X509EncodedKeySpec;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -131,6 +136,15 @@ public class MainActivity extends Activity {
   /* 页面偏好的原生镜像。APK 升级本身不会清 WebView 的 localStorage，
      但系统若单独回收 WebView 数据，启动引导就靠这份把设置补回来。 */
   private static final String PREF_JS_SETTINGS = "js_settings_backup";
+  /* 引导完成标记独立落盘：即使 WebView 数据被清或升级重装，也不再弹引导页 */
+  private static final String PREF_ONBOARDED = "onboarded_done";
+  /* 页面偏好镜像只允许这些键，与 build/appbundle.js 的 SETTING_KEYS 一致 */
+  private static final String[] JS_SETTING_KEYS = {
+    "wow.upscale.theme", "wow.upscale.lang", "wow.upscale.notify",
+    "wow.upscale.keepawake", "wow.upscale.autoReportDiag", "wow.upscale.perf",
+    "wow.upscale.autoUpdate", "wow.upscale.autoCleanApk", "wow.upscale.skipVer",
+    "wow.upscale.onboarded", "wow.upscale.navStyle"
+  };
   private static final String K_DIR = "save_dir";
   private static final String K_NOTIF = "notify_progress";
   private static final String K_KEEP = "keep_awake";
@@ -197,6 +211,16 @@ public class MainActivity extends Activity {
   };
   /* 最近一次成功读到的清单缓存：四条线路全断时至少还能展示版本说明 */
   private static final String K_LAST_MANIFEST = "last_update_manifest";
+  /* 官方 APK 签名证书 SHA-256 固定，与 docs/signing.json 一致。
+     清单与 sha256 都来自同一批托管源，源被劫持时两者会一起被换掉；
+     只有把证书指纹写死在客户端，才能挡住「重签名的假升级包」。 */
+  private static final String OFFICIAL_CERT_SHA256 =
+      "f45c4c6017e89abca773f06225a7ba0cedc76a7ce1d306333102af93366223a8";
+  /* 更新清单与资产哈希清单的验签公钥（SPKI DER base64），与 docs/manifest-public-key.json 一致。
+     线上清单同目录附带 upscale.json.sig 时强制验签；没有 .sig 时保持向后兼容，
+     下载安装仍由上面的证书固定兜底。 */
+  private static final String MANIFEST_PUBKEY =
+      "MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA0IRKzUxQEFiu2T5Q/f3NicgA+UzTv/r3cvyhtk1GT7Erkp9KwoiMu2PthB9ZIeKSz3ZCJ0MBSq6+iXm5IBuJMmtQwFOVdz9pMGQNt/lan7A54gTg6jvooO6ClO/Oje5FzIkiGG1bhmvVTFP42+9cqzgmyJ4XZVqylTK/TNaHbq6HLLXEDGWCuLyXdqa9gD+fzoE1rtaSfEFLF1pK+bO+1/vrYstzV4YuFPdPRMeuEylyJYVDaGyTuZTmDYr80mFXeg+8E6FhxxJp3SQmaAhsJ9nR8I0z3BIcAg+wx8pwAtOWQk5ZsdVnUNNYALVLiHN/uVw6bgmucvS/aEnRMMDmAsNDqahs+o60mp3BE9Br1vsiTfHpq+j8vbwBkePY+8v5+lM5q/8fFUmR4u6QAaAxvo5BhTaqm1q/suau4/SKU4UY9mNqH+pDhZhNDaR59pOShZ4yZNMXzARmrmTXFRSli2LM3mB63vMoWbkJOBSdycQMCy3azqWE5CkwN1n00Df3AgMBAAE=";
   /* 更新下载与每一跳重定向只允许这些 https 域名，防止清单/桥被注入后
      拉取任意地址或明文 http 包 */
   private static final String[] UPDATE_HOSTS = {
@@ -333,6 +357,11 @@ public class MainActivity extends Activity {
           /* 原生推理结果走站内 URL 流式读文件，不再经 Base64 字符串回传 */
           if ("/__wow_ncnn/result.png".equals(u.getPath())) {
             return serveNcnnResult();
+          }
+          /* 历史大图同样走站内 URL 流式读文件，避免大图 Base64 经 JS 桥传输失败 */
+          String p = u.getPath();
+          if (p != null && p.startsWith("/__wow_hist/") && bridge != null) {
+            return bridge.serveHistoryImage(p);
           }
           return loader.shouldInterceptRequest(u);
         }
@@ -920,6 +949,21 @@ public class MainActivity extends Activity {
       return s;
     }
 
+    /* 页面重建/返回前台时查询原生推理状态，用来恢复进度、按钮与丢失的完成回调。
+       resultReady=true 表示上一轮已算完、但页面没来取结果（回调在页面切换时丢了）。 */
+    @JavascriptInterface
+    public synchronized String ncnnStatus() {
+      try {
+        JSONObject o = new JSONObject();
+        o.put("running", ncnnRunning);
+        o.put("busy", ncnnBusy);
+        o.put("resultReady", ncnnResultJson != null);
+        return o.toString();
+      } catch (Throwable e) {
+        return "{\"running\":false,\"busy\":false,\"resultReady\":false}";
+      }
+    }
+
     private void ncnnPush(final String jsExpr) {
       runOnUiThread(new Runnable() {
         @Override
@@ -1226,13 +1270,28 @@ public class MainActivity extends Activity {
     }
 
     private synchronized org.json.JSONArray histIndex() {
+      File f = new File(histDir(), "index.json");
+      if (!f.exists()) return new org.json.JSONArray();
       try {
-        File f = new File(histDir(), "index.json");
-        if (!f.exists()) return new org.json.JSONArray();
-        return new org.json.JSONArray(readText(f));
+        /* 顶层必须是 JSON 数组，且每项都是对象；半截 JSON 或 {} 都不能当索引用 */
+        Object parsed = new org.json.JSONTokener(readText(f)).nextValue();
+        if (!(parsed instanceof org.json.JSONArray)) return quarantineBadIndex(f, "历史索引顶层不是数组");
+        org.json.JSONArray a = (org.json.JSONArray) parsed;
+        for (int i = 0; i < a.length(); i++) {
+          if (a.optJSONObject(i) == null) return quarantineBadIndex(f, "历史索引条目损坏");
+        }
+        return a;
       } catch (Throwable e) {
-        return new org.json.JSONArray();
+        return quarantineBadIndex(f, "历史索引解析失败");
       }
+    }
+
+    /* 损坏索引先改名留底，别让下一次写入直接覆盖掉唯一的恢复机会 */
+    private org.json.JSONArray quarantineBadIndex(File f, String reason) {
+      File bad = new File(histDir(), ".index.json.corrupt-" + System.currentTimeMillis());
+      boolean kept = f.renameTo(bad);
+      Diag.warn("History", reason + "，已隔离损坏索引" + (kept ? "：" + bad.getName() : ""), null);
+      return new org.json.JSONArray();
     }
 
     private synchronized void histWrite(org.json.JSONArray a) {
@@ -1303,12 +1362,14 @@ public class MainActivity extends Activity {
     }
 
     /* 一次 read 不保证读满，大图会截断成坏图，这里读到 EOF 为止 */
+    /* 只读历史缩略图：正常几 KB，设 256 KB 上限，防止异常/损坏的缩略图
+       经 Base64 与 JS 桥顶爆 Java 堆（readAll 仅被 historyList 调用） */
     private byte[] readAll(File f) {
       FileInputStream fi = null;
       try {
         fi = new FileInputStream(f);
         long len = f.length();
-        if (len <= 0 || len > 512L * 1024 * 1024) return null;
+        if (len <= 0 || len > 256L * 1024) return null;
         byte[] out = new byte[(int) len];
         int off = 0;
         while (off < out.length) {
@@ -1327,20 +1388,39 @@ public class MainActivity extends Activity {
       }
     }
 
-    /* 按条数与总字节裁剪，从末尾（最旧）开始删 */
+    /* 按条数与总字节裁剪，从末尾（最旧）开始删。
+       大小按磁盘上全图 + 缩略图的实际字节算，不盲信索引里可能过期或被改过的 bytes。 */
     private void histTrim(org.json.JSONArray a) {
+      File dir = histDir();
+      long[] sizes = new long[a.length()];
       long total = 0;
-      for (int i = 0; i < a.length(); i++) total += a.optJSONObject(i) == null ? 0 : a.optJSONObject(i).optLong("bytes", 0);
+      for (int i = 0; i < a.length(); i++) {
+        org.json.JSONObject o = a.optJSONObject(i);
+        if (o == null) continue;
+        long actual = histFileBytes(dir, o.optString("id", ""), o.optString("ext", "png"));
+        sizes[i] = actual;
+        total += actual;
+        try { o.put("bytes", actual); } catch (Exception ignore) {}
+      }
       int i = a.length() - 1;
       while (i >= 0 && (a.length() > HIST_MAX || total > HIST_MAX_BYTES)) {
         org.json.JSONObject o = a.optJSONObject(i);
         if (o != null) {
-          total -= o.optLong("bytes", 0);
+          total -= sizes[i];
           histDropFiles(o.optString("id", ""));
         }
         a.remove(i);
         i--;
       }
+    }
+
+    private static long histFileBytes(File dir, String id, String ext) {
+      if (id == null || id.isEmpty()) return 0;
+      String e = (ext == null || ext.isEmpty()) ? "png" : ext;
+      File img = safeHistFile(dir, id + "." + e);
+      File th = safeHistFile(dir, id + "-t.webp");
+      return (img != null && img.isFile() ? img.length() : 0)
+          + (th != null && th.isFile() ? th.length() : 0);
     }
 
     private void makeThumb(File src, File out) {
@@ -1444,8 +1524,8 @@ public class MainActivity extends Activity {
         if (o == null) continue;
         try {
           JSONObject c = new JSONObject(o.toString());
-          File t = new File(dir, o.optString("id") + "-t.webp");
-          if (t.exists()) {
+          File t = safeHistFile(dir, o.optString("id") + "-t.webp");
+          if (t != null && t.exists()) {
             byte[] tb = readAll(t);
             if (tb != null && tb.length > 0) {
               c.put("thumb", "data:image/webp;base64,"
@@ -1501,6 +1581,95 @@ public class MainActivity extends Activity {
       } catch (Throwable ignore) {
       }
       return "";
+    }
+
+    /* 站内 /__wow_hist/<id>.<ext> 的流式响应：页面查看历史大图直接用 URL，
+       不经 JS 桥搬 Base64；id/ext 白名单 + canonical 路径防护。 */
+    WebResourceResponse serveHistoryImage(String path) {
+      String tail = path.substring("/__wow_hist/".length());
+      int dot = tail.lastIndexOf('.');
+      if (dot <= 0) return plain(404, "Not Found");
+      String id = safeFileName(tail.substring(0, dot));
+      String ext = safeFileName(tail.substring(dot + 1));
+      if (id.isEmpty() || !("png".equals(ext) || "webp".equals(ext))) return plain(404, "Not Found");
+      org.json.JSONArray a = histIndex();
+      boolean found = false;
+      for (int i = 0; i < a.length(); i++) {
+        JSONObject o = a.optJSONObject(i);
+        if (o != null && id.equals(o.optString("id"))
+            && ext.equals(safeFileName(o.optString("ext", "png")))) { found = true; break; }
+      }
+      if (!found) return plain(404, "Not Found");
+      File f = safeHistFile(histDir(), id + "." + ext);
+      if (f == null || !f.isFile() || f.length() <= 0) return plain(404, "Not Found");
+      String mime = "webp".equals(ext) ? "image/webp" : "image/png";
+      try {
+        FileInputStream in = new FileInputStream(f);
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Cache-Control", "no-store");
+        headers.put("Content-Length", String.valueOf(f.length()));
+        headers.put("Content-Type", mime);
+        return new WebResourceResponse(mime, null, 200, "OK", headers, in);
+      } catch (IOException e) {
+        return plain(404, "Not Found");
+      }
+    }
+
+    /* 历史大图保存到相册：按 id 从历史文件读，不要求页面回传几十 MB dataUrl */
+    @JavascriptInterface
+    public void saveHistoryImage(final String id) {
+      new Thread(new Runnable() {
+        @Override public void run() {
+          final boolean[] ok = new boolean[1];
+          String msg;
+          final String n = safeFileName(id);
+          File src = null;
+          String ext = "png";
+          if (n.isEmpty()) {
+            msg = L10n.t(MainActivity.this, "toast_hist_missing");
+          } else {
+            /* 从历史索引确认 id 与真实扩展名，再直接流式复制原文件到相册；
+               不再经 historyLoad() 拼出几十 MB Base64 字符串，保存大图也不会顶爆 Java 堆 */
+            org.json.JSONArray a = histIndex();
+            for (int i = 0; i < a.length(); i++) {
+              JSONObject o = a.optJSONObject(i);
+              if (o != null && n.equals(o.optString("id"))) {
+                String e = safeFileName(o.optString("ext", "png"));
+                if ("png".equals(e) || "webp".equals(e)) ext = e;
+                break;
+              }
+            }
+            src = safeHistFile(histDir(), n + "." + ext);
+          }
+          if (src == null || !src.isFile() || src.length() <= 0) {
+            msg = L10n.t(MainActivity.this, "toast_hist_missing");
+          } else {
+            final File file = src;
+            final String finalExt = ext;
+            final String mime = "webp".equals(ext) ? "image/webp" : "image/png";
+            msg = saveWith("wow-history-" + n + "." + finalExt, mime, new ImageSink() {
+              @Override public void write(OutputStream os) throws IOException {
+                FileInputStream in = new FileInputStream(file);
+                try {
+                  byte[] buf = new byte[8192];
+                  int c;
+                  while ((c = in.read(buf)) > 0) os.write(buf, 0, c);
+                } finally {
+                  in.close();
+                }
+              }
+            }, ok);
+          }
+          final String fmsg = msg;
+          if (!ok[0]) Diag.error("Save", fmsg, null);
+          else Diag.info("Save", fmsg);
+          runOnUiThread(new Runnable() {
+            @Override public void run() {
+              Toast.makeText(MainActivity.this, fmsg, Toast.LENGTH_LONG).show();
+            }
+          });
+        }
+      }).start();
     }
 
     @JavascriptInterface
@@ -2084,7 +2253,19 @@ public class MainActivity extends Activity {
     public void setJsSettings(String json) {
       if (json == null || json.length() > 16 * 1024) return;
       try {
-        prefs().edit().putString(PREF_JS_SETTINGS, json).apply();
+        /* 只接受 JSON 对象、白名单键与短字符串值，规范化后落盘，
+           防止 JS 侧借桥接往 SharedPreferences 塞任意键或超大内容 */
+        JSONObject in = new JSONObject(json);
+        JSONObject clean = new JSONObject();
+        for (String k : JS_SETTING_KEYS) {
+          if (!in.has(k)) continue;
+          Object v = in.get(k);
+          if (!(v instanceof String)) continue;
+          String s = (String) v;
+          if (s.length() > 512) continue;
+          clean.put(k, s);
+        }
+        prefs().edit().putString(PREF_JS_SETTINGS, clean.toString()).apply();
       } catch (Throwable ignore) {
       }
     }
@@ -2226,6 +2407,24 @@ public class MainActivity extends Activity {
       });
     }
 
+    /* 引导完成标记独立保存在原生偏好里，页面重建或升级后不再显示引导页 */
+    @JavascriptInterface
+    public boolean isOnboarded() {
+      try {
+        return prefs().getBoolean(PREF_ONBOARDED, false);
+      } catch (Throwable e) {
+        return false;
+      }
+    }
+
+    @JavascriptInterface
+    public void setOnboarded(boolean done) {
+      try {
+        prefs().edit().putBoolean(PREF_ONBOARDED, done).apply();
+      } catch (Throwable ignore) {
+      }
+    }
+
     /* 拉清单比版本号；结果统一走 window.__wowUpdate(type, data) 回页面 */
     @JavascriptInterface
     public void checkUpdate() {
@@ -2310,6 +2509,20 @@ public class MainActivity extends Activity {
             Diag.info("Update", "远端 " + m.optString("versionName", "?") + " (" + remote
                 + ")，本地 " + localVersionName() + " (" + local
                 + ")，hasUpdate=" + (remote > local));
+            /* 手动检查，或自动检查发现新版时用系统 Toast 提示；
+               自动检查且已是最新保持静默 */
+            if (!auto || remote > local) {
+              final String tip = remote > local
+                  ? L10n.t(MainActivity.this, "toast_update_found", "v", m.optString("versionName", ""))
+                  : L10n.t(MainActivity.this, "toast_update_latest");
+              runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                  try { Toast.makeText(MainActivity.this, tip, Toast.LENGTH_LONG).show(); }
+                  catch (Throwable ignore) {}
+                }
+              });
+            }
             emit("check", d);
             /* 有新版就顺手测一下三条下载线路，挑最快的排到前面。
                测速在后台并发跑，结果 emit("speed") 回页面；这条检查线程
@@ -2422,6 +2635,11 @@ public class MainActivity extends Activity {
               out.delete();
               throw new IOException(L10n.t(MainActivity.this, "err_apk_version",
                   "v", ap.versionName, "code", apCode, "expect", expectCode));
+            }
+            /* 最后一道：必须带官方签名证书，防止同 sha256 清单配套投放重签名包 */
+            if (!apkCertMatches(out)) {
+              out.delete();
+              throw new IOException(L10n.t(MainActivity.this, "err_apk_cert"));
             }
             /* 校验通过的安装包在保存目录留一份，方便用户自己找到；
                这一步失败只记日志，安装照常走缓存里那份。 */
@@ -2742,21 +2960,56 @@ public class MainActivity extends Activity {
     throw (last != null) ? last : new IOException(L10n.t("err_no_manifest_sources"));
   }
 
+  private static boolean verifyManifestSig(byte[] body, String sigBase64) {
+    if (sigBase64 == null || sigBase64.length() < 32 || sigBase64.length() > 4096) return false;
+    try {
+      PublicKey pub = KeyFactory.getInstance("RSA").generatePublic(
+          new X509EncodedKeySpec(Base64.decode(MANIFEST_PUBKEY, Base64.DEFAULT)));
+      Signature s = Signature.getInstance("SHA256withRSA");
+      s.initVerify(pub);
+      s.update(body);
+      return s.verify(Base64.decode(sigBase64, Base64.DEFAULT));
+    } catch (Throwable e) {
+      return false;
+    }
+  }
+
   private JSONObject fetchJsonOnce(String url) throws Exception {
-    return fetchJsonChecked(new URL(
-        url + (url.indexOf('?') >= 0 ? "&" : "?") + "v=" + System.currentTimeMillis()), 0);
+    String v = "v=" + System.currentTimeMillis();
+    byte[] body = fetchBytesChecked(new URL(
+        url + (url.indexOf('?') >= 0 ? "&" : "?") + v), 0, MANIFEST_TIMEOUT_MS);
+    /* 同目录附带 .sig 时强制验签，签名不对的来源直接丢弃、不写缓存；
+       尚未挂签名的线上清单保持兼容，由 APK 证书固定兜底。 */
+    int q = url.indexOf('?');
+    String sigUrl = (q >= 0 ? url.substring(0, q) : url) + ".sig"
+        + (q >= 0 ? url.substring(q) + "&" + v : "?" + v);
+    byte[] sigBytes = null;
+    try {
+      sigBytes = fetchBytesChecked(new URL(sigUrl), 0, 3000);
+    } catch (Exception e) {
+      Diag.warn("Update", "清单未附带签名或签名读取失败，按兼容模式继续: " + e.getMessage(), null);
+    }
+    if (sigBytes != null && !verifyManifestSig(body, new String(sigBytes, "UTF-8").trim())) {
+      throw new IOException(L10n.t("err_manifest_sig"));
+    }
+    return new JSONObject(new String(body, "UTF-8"));
   }
 
   /* 清单源同样只允许白名单 https 域名，逐跳校验重定向，
      避免代理源被劫持后把清单请求引到站外 */
   private JSONObject fetchJsonChecked(URL u, int hops) throws Exception {
+    return new JSONObject(new String(
+        fetchBytesChecked(u, hops, MANIFEST_TIMEOUT_MS), "UTF-8"));
+  }
+
+  private byte[] fetchBytesChecked(URL u, int hops, int timeoutMs) throws Exception {
     if (hops > 5) throw new IOException(L10n.t("err_redirect_limit"));
     if (!allowedHost(u)) throw new IOException(L10n.t("err_host_not_allowed", "url", u));
     HttpURLConnection c = (HttpURLConnection) u.openConnection();
-    c.setConnectTimeout(MANIFEST_TIMEOUT_MS);
-    c.setReadTimeout(MANIFEST_TIMEOUT_MS);
+    c.setConnectTimeout(timeoutMs);
+    c.setReadTimeout(timeoutMs);
     c.setInstanceFollowRedirects(false);
-    c.setRequestProperty("Accept", "application/json");
+    c.setRequestProperty("Accept", "application/json, application/octet-stream, text/plain");
     c.setRequestProperty("Cache-Control", "no-cache");
     InputStream in = null;
     try {
@@ -2765,7 +3018,7 @@ public class MainActivity extends Activity {
         String loc = c.getHeaderField("Location");
         c.disconnect();
         if (loc == null) throw new IOException("重定向缺少 Location");
-        return fetchJsonChecked(new URL(u, loc), hops + 1);
+        return fetchBytesChecked(new URL(u, loc), hops + 1, timeoutMs);
       }
       if (code != 200) throw new IOException(L10n.t("err_http_status", "code", code));
       in = c.getInputStream();
@@ -2773,12 +3026,13 @@ public class MainActivity extends Activity {
       byte[] buf = new byte[8192];
       int n;
       long got = 0;
+      long limit = 2 * 1024 * 1024;
       while ((n = in.read(buf)) > 0) {
         got += n;
-        if (got > 2 * 1024 * 1024) throw new IOException(L10n.t("err_manifest_too_big"));
+        if (got > limit) throw new IOException(L10n.t("err_manifest_too_big"));
         bo.write(buf, 0, n);
       }
-      return new JSONObject(new String(bo.toByteArray(), "UTF-8"));
+      return bo.toByteArray();
     } finally {
       if (in != null) try { in.close(); } catch (IOException ignore) {}
       c.disconnect();
@@ -2835,11 +3089,16 @@ public class MainActivity extends Activity {
         return downloadChecked(new URL(u, loc), out, expect, hops + 1);
       }
       if (code != 200) throw new IOException(L10n.t("err_http_status", "code", code));
+      /* 不拿清单里的 expect 冒充 total：分块/动态响应给不出 Content-Length 时，
+         前端应显示「已下载 X MB」的不确定进度，而不是一直停在 0% */
       long total = c.getContentLengthLong();
-      if (total <= 0) total = expect;
 
+      /* 先写 .part 临时文件，完整落盘后才原子改成目标名。
+         中途失败/进程被杀只会留下 .part，不会被安装器当成完整包捡走，
+         启动清理也能统一按后缀清掉。 */
+      File part = new File(out.getParentFile(), out.getName() + ".part");
       in = new BufferedInputStream(c.getInputStream(), 64 * 1024);
-      fo = new FileOutputStream(out);
+      fo = new FileOutputStream(part);
       byte[] buf = new byte[64 * 1024];
       long got = 0;
       long last = 0;
@@ -2863,26 +3122,88 @@ public class MainActivity extends Activity {
         }
       }
       if (total > 0 && got != total) {
-      throw new IOException(L10n.t("err_download_incomplete", "got", got, "total", total));
-    }
+        throw new IOException(L10n.t("err_download_incomplete", "got", got, "total", total));
+      }
       fo.flush();
       /* 立刻落盘：安装器读的是磁盘上的文件，别让缓冲还没写完就交给系统 */
       try { fo.getFD().sync(); } catch (IOException ignore) {}
+      fo.close(); fo = null;
+      in.close(); in = null;
+      c.disconnect();
+      if (!part.renameTo(out)) {
+        throw new IOException(L10n.t(MainActivity.this, "err_download_rename"));
+      }
       return got;
     } finally {
       if (fo != null) try { fo.close(); } catch (IOException ignore) {}
       if (in != null) try { in.close(); } catch (IOException ignore) {}
       c.disconnect();
+      /* 任何异常路径都不留半截 .part 占空间 */
+      try { new File(out.getParentFile(), out.getName() + ".part").delete(); } catch (Throwable ignore) {}
     }
   }
 
-  /* 清空我们自己的下载目录（只动 cache/update） */
+  /* 清空我们自己的下载目录（只动 cache/update）：真实路径必须始终落在根目录内，
+     符号链接只删链接本身、不跟随递归，避免目录里被塞软链后删到外部文件 */
   private static void clearDir(File dir) {
-    File[] fs = dir.listFiles();
+    File root;
+    try { root = dir.getCanonicalFile(); } catch (IOException e) { return; }
+    clearDirInner(root, root);
+  }
+
+  private static void clearDirInner(File root, File cur) {
+    File[] fs = cur.listFiles();
     if (fs == null) return;
     for (File f : fs) {
-      if (f.isDirectory()) clearDir(f);
-      f.delete();
+      try {
+        if (Files.isSymbolicLink(f.toPath())) { f.delete(); continue; }
+        File c = f.getCanonicalFile();
+        if (!c.getPath().startsWith(root.getPath() + File.separator)) continue;
+        if (c.isDirectory()) clearDirInner(root, c);
+        f.delete();
+      } catch (IOException e) {
+        /* 解析不了的文件直接跳过，不冒险删 */
+      }
+    }
+  }
+
+  private static byte[] hexToBytes(String hex) {
+    byte[] out = new byte[hex.length() / 2];
+    for (int i = 0; i < out.length; i++) {
+      out[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
+    }
+    return out;
+  }
+
+  /* 校验待安装 APK 的签名证书 DER 的 SHA-256 是否等于内置官方指纹。
+     API 28+ 用 SigningInfo 读取证书历史（兼容后续密钥轮换），26/27 用 signatures。 */
+  private boolean apkCertMatches(File apk) {
+    try {
+      int flags = Build.VERSION.SDK_INT >= 28
+          ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+      PackageInfo p = getPackageManager().getPackageArchiveInfo(apk.getAbsolutePath(), flags);
+      if (p == null) return false;
+      ArrayList<byte[]> certs = new ArrayList<byte[]>();
+      if (Build.VERSION.SDK_INT >= 28) {
+        android.content.pm.SigningInfo si = p.signingInfo;
+        if (si == null || si.hasMultipleSigners()) return false;
+        android.content.pm.Signature[] hist = si.getSigningCertificateHistory();
+        if (hist != null) {
+          for (android.content.pm.Signature s : hist) certs.add(s.toByteArray());
+        }
+      } else if (p.signatures != null) {
+        for (android.content.pm.Signature s : p.signatures) certs.add(s.toByteArray());
+      }
+      byte[] pin = hexToBytes(OFFICIAL_CERT_SHA256);
+      for (byte[] der : certs) {
+        if (MessageDigest.isEqual(MessageDigest.getInstance("SHA-256").digest(der), pin)) {
+          return true;
+        }
+      }
+      return false;
+    } catch (Throwable e) {
+      Diag.warn("Update", "签名证书校验异常: " + e.getMessage(), null);
+      return false;
     }
   }
 
@@ -2952,16 +3273,28 @@ public class MainActivity extends Activity {
     long bytes = 0;
     try {
       int local = localVersionCode();
-      File dir = new File(getCacheDir(), "update");
+      File dir = new File(getCacheDir(), "update").getCanonicalFile();
       File[] fs = dir.listFiles();
       if (fs != null) {
         for (File f : fs) {
+          if (Files.isSymbolicLink(f.toPath())) {
+            /* 软链只删链接本身，绝不跟随到外部目录 */
+            if (f.delete()) { n++; bytes += f.length(); }
+            continue;
+          }
           if (!f.isFile()) continue;
-          if (!f.getName().toLowerCase().endsWith(".apk")) continue;
+          if (!dir.equals(f.getCanonicalFile().getParentFile())) continue;
           if (isProtectedApk(f)) continue;
-          int code = apkCodeOf(f);
-          if (code > local) continue;
-          if (code == local && !includeSame) continue;
+          String name = f.getName().toLowerCase(Locale.US);
+          boolean isApk = name.endsWith(".apk");
+          /* 下载中断留下的 .part / .tmp 一定不是可安装包，直接清掉 */
+          boolean isResidue = name.endsWith(".part") || name.endsWith(".tmp");
+          if (!isApk && !isResidue) continue;
+          if (isApk) {
+            int code = apkCodeOf(f);
+            if (code > local) continue;
+            if (code == local && !includeSame) continue;
+          }
           long len = f.length();
           if (f.delete()) {
             n++;
@@ -2977,10 +3310,11 @@ public class MainActivity extends Activity {
     return r;
   }
 
-  /* 上次下好的包还在、sha 与版本号都对得上，就直接装，别再清目录重下 */
+  /* 上次下好的包还在、sha、版本号与官方签名证书都对得上，就直接装，别再清目录重下 */
   private boolean reusableApk(File f, String sha, int code) {
     if (f == null || !f.isFile() || f.length() <= 0) return false;
     if (code > 0 && apkCodeOf(f) != code) return false;
+    if (!apkCertMatches(f)) return false;
     if (sha != null && sha.length() >= 32) {
       try {
         if (!sha.equalsIgnoreCase(sha256Of(f))) return false;
@@ -3115,6 +3449,12 @@ public class MainActivity extends Activity {
 
   private static void deleteTree(File f) {
     if (f == null) return;
+    /* 符号链接只删链接本身，不跟随进外部目录 */
+    try {
+      if (Files.isSymbolicLink(f.toPath())) { f.delete(); return; }
+    } catch (Throwable ignore) {
+      return;
+    }
     if (f.isDirectory()) {
       File[] kids = f.listFiles();
       if (kids != null) for (File k : kids) deleteTree(k);
@@ -3178,19 +3518,24 @@ public class MainActivity extends Activity {
   }
 
   /* 写进 SAF 选中的目录；失败返回 null（调用方退回「下载」） */
-  private String saveToTree(Uri tree, String fileName, String dataUrl) {
+  /* 保存数据汇：推理结果走 Base64 流，历史大图走文件流，共用同一套目录 / MediaStore 逻辑 */
+  private interface ImageSink {
+    void write(OutputStream os) throws IOException;
+  }
+
+  private String saveToTree(Uri tree, String fileName, String mime, ImageSink sink) {
     OutputStream os = null;
     Uri created = null;
     boolean ok = false;
     try {
       Uri dir = DocumentsContract.buildDocumentUriUsingTree(tree,
           DocumentsContract.getTreeDocumentId(tree));
-      Uri file = DocumentsContract.createDocument(getContentResolver(), dir, "image/png", fileName);
+      Uri file = DocumentsContract.createDocument(getContentResolver(), dir, mime, fileName);
       if (file == null) return null;
       created = file;
       os = getContentResolver().openOutputStream(file);
       if (os == null) return null;
-      Bridge.streamBase64(dataUrl, os);
+      sink.write(os);
       os.flush();
       ok = true;
       return L10n.t(MainActivity.this, "msg_saved_to_dir", "dir", treeLabel(tree), "name", fileName);
@@ -3244,20 +3589,18 @@ public class MainActivity extends Activity {
     }
   }
 
-  private String save(String dataUrl, String name, boolean[] okOut) {
+  private String saveWith(String name, String mime, ImageSink sink, boolean[] okOut) {
     OutputStream os = null;
     Uri created = null;
     File createdFile = null;
     boolean ok = false;
     try {
-      int comma = dataUrl == null ? -1 : dataUrl.indexOf(',');
-      if (comma < 0) return L10n.t(MainActivity.this, "err_img_incomplete");
       String fileName = safeFileName(name);
 
       /* 指定过目录就走目录：SAF 建文件，同名由系统自动改名 */
       String tree = prefs().getString(K_DIR, "");
       if (tree != null && !tree.isEmpty()) {
-        String msg = saveToTree(Uri.parse(tree), fileName, dataUrl);
+        String msg = saveToTree(Uri.parse(tree), fileName, mime, sink);
         if (msg != null) {
           /* 自定义目录保存成功也要回报 ok，否则 saveDataUrl 会把成功消息
              当成 Diag.error 自动上报开公开 Issue */
@@ -3270,7 +3613,7 @@ public class MainActivity extends Activity {
       if (Build.VERSION.SDK_INT >= 29) {
         ContentValues cv = new ContentValues();
         cv.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
-        cv.put(MediaStore.Downloads.MIME_TYPE, "image/png");
+        cv.put(MediaStore.Downloads.MIME_TYPE, mime);
         /* 目录写在下载下的专属文件夹里，系统会按需建好 */
         cv.put(MediaStore.MediaColumns.RELATIVE_PATH,
             Environment.DIRECTORY_DOWNLOADS + "/" + SAVE_SUB);
@@ -3279,7 +3622,7 @@ public class MainActivity extends Activity {
         created = uri;
         os = getContentResolver().openOutputStream(uri);
         if (os == null) return L10n.t(MainActivity.this, "err_dl_write_fail");
-        Bridge.streamBase64(dataUrl, os);
+        sink.write(os);
         os.flush();
         ok = true;
         if (okOut != null) okOut[0] = true;
@@ -3293,7 +3636,7 @@ public class MainActivity extends Activity {
       File f = new File(dir, fileName);
       createdFile = f;
       os = new FileOutputStream(f);
-      Bridge.streamBase64(dataUrl, os);
+      sink.write(os);
       os.flush();
       ok = true;
       if (okOut != null) okOut[0] = true;
@@ -3308,6 +3651,19 @@ public class MainActivity extends Activity {
       /* 旧版直接写私有外部目录，失败同样别留半成品图片 */
       if (!ok && createdFile != null) createdFile.delete();
     }
+  }
+
+  private String save(String dataUrl, String name, boolean[] okOut) {
+    int comma = dataUrl == null ? -1 : dataUrl.indexOf(',');
+    if (comma < 0) return L10n.t(MainActivity.this, "err_img_incomplete");
+    final String url = dataUrl;
+    String head = url.substring(0, comma).toLowerCase(java.util.Locale.ROOT);
+    String mime = head.contains("webp") ? "image/webp" : "image/png";
+    return saveWith(name, mime, new ImageSink() {
+      @Override public void write(OutputStream os) throws IOException {
+        Bridge.streamBase64(url, os);
+      }
+    }, okOut);
   }
 
   /* 选图回填 */

@@ -1,21 +1,22 @@
 pluginManagement {
   repositories {
-    /* 国内镜像优先，官方源兜底：dl.google.com 通常够快，maven central 时常超时 */
-    maven { url 'https://maven.aliyun.com/repository/google' }
-    maven { url 'https://maven.aliyun.com/repository/central' }
-    maven { url 'https://maven.aliyun.com/repository/gradle-plugin' }
+    /* 官方源优先，保证依赖来源可审计；国内镜像仅作网络不通时的兜底。
+       实际解析结果由 gradle.lockfile 锁定，升级依赖须显式 --write-locks。 */
     google()
     mavenCentral()
     gradlePluginPortal()
+    maven { url 'https://maven.aliyun.com/repository/google' }
+    maven { url 'https://maven.aliyun.com/repository/central' }
+    maven { url 'https://maven.aliyun.com/repository/gradle-plugin' }
   }
 }
 dependencyResolutionManagement {
   repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
   repositories {
-    maven { url 'https://maven.aliyun.com/repository/google' }
-    maven { url 'https://maven.aliyun.com/repository/central' }
     google()
     mavenCentral()
+    maven { url 'https://maven.aliyun.com/repository/google' }
+    maven { url 'https://maven.aliyun.com/repository/central' }
   }
 }
 rootProject.name = "WowUpscale"

@@ -47,7 +47,8 @@ const SETTING_KEYS = [
   "wow.upscale.autoUpdate",
   "wow.upscale.autoCleanApk",
   "wow.upscale.skipVer",
-  "wow.upscale.onboarded"
+  "wow.upscale.onboarded",
+  "wow.upscale.navStyle"
 ];
 const SETTING_KEYS_SRC = JSON.stringify(SETTING_KEYS);
 
@@ -80,26 +81,36 @@ function toolMarkup() {
 
 /* 3. 应用设置层
    这层只进应用包。浏览器里的工具页用不着「清缓存」「应用主题」这类东西。
-   交互是右上角齿轮进设置列表，再点进「主题与外观」二级页，照手机系统设置的
-   样子做：浅灰底、白卡片、分组小标题、右边箭头。颜色都复用站点主题变量，
+   交互改为底部导航栏「功能 / 历史 / 设置」，设置页照手机系统设置的样子做：
+   浅灰底、白卡片、分组小标题、右边箭头。颜色都复用站点主题变量，
    手动切深浅靠 html[data-theme]，主题色靠 --accent。 */
 
-const GEAR = `  <button type="button" class="st-gear" id="st-open" aria-label="设置" title="设置">
-    <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true" focusable="false">
-      <g fill="currentColor">
-        <circle cx="12" cy="12" r="8.6"/>
-        <rect x="10.65" y="1.4" width="2.7" height="4.2" rx="0.7"/>
-        <rect x="10.65" y="1.4" width="2.7" height="4.2" rx="0.7" transform="rotate(45 12 12)"/>
-        <rect x="10.65" y="1.4" width="2.7" height="4.2" rx="0.7" transform="rotate(90 12 12)"/>
-        <rect x="10.65" y="1.4" width="2.7" height="4.2" rx="0.7" transform="rotate(135 12 12)"/>
-        <rect x="10.65" y="1.4" width="2.7" height="4.2" rx="0.7" transform="rotate(180 12 12)"/>
-        <rect x="10.65" y="1.4" width="2.7" height="4.2" rx="0.7" transform="rotate(225 12 12)"/>
-        <rect x="10.65" y="1.4" width="2.7" height="4.2" rx="0.7" transform="rotate(270 12 12)"/>
-        <rect x="10.65" y="1.4" width="2.7" height="4.2" rx="0.7" transform="rotate(315 12 12)"/>
-      </g>
-      <circle class="st-gear-hole" cx="12" cy="12" r="3.1"/>
+/* 底部导航栏：功能 / 历史 / 设置。图标照参考图用线框房子、时钟与八齿齿轮，
+   选中时房子/齿轮填成实心黑，与示例视频一致；三种样式由 data-style 控制。 */
+const NAV_HTML = `
+<nav class="st-nav" id="st-nav" data-style="flat" aria-label="主导航">
+  <button type="button" class="st-nav-b is-on" data-nav="home" id="nav-home" aria-current="page">
+    <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
+      <path class="nav-ico" fill-rule="evenodd"
+            d="M12 3.1 3 10.2V20a1 1 0 0 0 1 1h5v-6.2a3 3 0 0 1 6 0V21h5a1 1 0 0 0 1-1v-9.8L12 3.1Z"/>
     </svg>
+    <span>功能</span>
   </button>
+  <button type="button" class="st-nav-b" data-nav="hist" id="nav-hist">
+    <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
+      <circle class="nav-ico" cx="12" cy="12" r="9"/>
+      <path class="nav-ico" d="M12 7v5.2l3.4 2"/>
+    </svg>
+    <span>历史</span>
+  </button>
+  <button type="button" class="st-nav-b" data-nav="set" id="nav-set">
+    <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
+      <path class="nav-ico" fill-rule="evenodd"
+            d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.49.49 0 0 0 .12.61l2.03 1.58a7.2 7.2 0 0 0 0 1.88l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32a.49.49 0 0 0 .59.22l2.39-.96c.49.37 1.03.7 1.62.94l.36 2.54a.48.48 0 0 0 .48.41h3.84a.48.48 0 0 0 .48-.41l.36-2.54c.59-.24 1.13-.57 1.62-.94l2.39.96a.49.49 0 0 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.03-1.58ZM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2Z"/>
+    </svg>
+    <span>设置</span>
+  </button>
+</nav>
 `;
 
 const SETTINGS_CSS = `
@@ -107,29 +118,152 @@ const SETTINGS_CSS = `
    形状照手机系统设置：浅灰底 + 白卡片 + 灰色分组标题 + 右侧箭头，
    行高 56、分割线从左侧 16px 起。 */
 .tool-root { position: relative; }
-/* 设置按钮钉在屏幕右上角：跟内容高低无关，页面滚动时也不跟着跑；
-   位置让开刘海，孔挖页面底色 */
-.st-gear {
-  position: fixed;
-  top: calc(var(--sat, env(safe-area-inset-top, 0px)) + 8px);
-  right: 12px;
-  z-index: 30;
-  display: flex; align-items: center; justify-content: center;
-  width: 44px; height: 44px; padding: 0; margin: 0;
-  color: var(--secondary, #8e8e93);
+
+/* ══ 底部导航栏：功能 / 历史 / 设置 ══
+   默认标准贴底（白色通栏 + 顶部细线，参考视频）；整条可点击，
+   二级设置页通过 nav.hidden 收起，避免占据屏幕且误触。
+   data-style = flat（标准贴底，默认）/ float（普通悬浮）/ liquid（液态玻璃）。 */
+.st-nav {
+  position: fixed; z-index: 85;
+  left: 0; right: 0; bottom: 0;
+  display: flex; align-items: center; justify-content: space-around;
+  gap: 0; touch-action: manipulation;
+  background: var(--entry, #fff);
+  border-top: 1px solid var(--border, #e3e5e9);
+  padding: 2px 4px calc(2px + var(--sab, env(safe-area-inset-bottom, 0px)));
+  box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.05);
+}
+.st-nav[hidden] { display: none !important; }
+.st-nav-b {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 3px; flex: 1 1 0; min-width: 0; min-height: 58px; padding: 4px 0;
+  font: inherit; font-size: 11.5px; font-weight: 500;
+  color: #8e8e93;
   background: transparent; border: 0; border-radius: 12px;
   cursor: pointer; -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: color 0.16s ease;
 }
-.st-gear:active { background: rgba(127, 127, 127, 0.14); }
-.st-gear svg { display: block; }
-/* 齿轮中间的孔拿卡片底色挖，卡片是纯色，跟着 --entry 一起变深浅 */
-.st-gear-hole { fill: var(--entry, #fff); }
+.st-nav-b[hidden] { display: none; }
+.st-nav-b svg { display: block; transform-origin: 50% 50%; }
+/* 点击弹跳：照参考视频「缩到 0 并变淡 → 短暂停顿 → 弹出到 1.22 倍并恢复黑 → 阻尼回弹」，
+   只动图标、文字保持不动；功能 / 历史 / 设置共用，每次点击重播，连点同按钮也有效。 */
+@keyframes stNavTapPop {
+  0%, 16% { transform: scale(1); opacity: 1; }
+  28% { transform: scale(0.72); opacity: 0.45; }
+  42% { transform: scale(0.28); opacity: 0.15; }
+  48%, 58% { transform: scale(0); opacity: 0; }
+  72% { transform: scale(1.22); opacity: 0.82; }
+  80% { transform: scale(1.18); opacity: 1; }
+  88% { transform: scale(1.10); opacity: 1; }
+  94% { transform: scale(1.04); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+.st-nav-b.is-popping svg {
+  animation: stNavTapPop 700ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+.st-nav-b .nav-ico {
+  fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round;
+  transition: fill 0.16s ease, stroke-width 0.16s ease;
+}
+/* 选中态：图标填成实心黑（时钟保持线框以免糊掉指针） */
+.st-nav-b.is-on { color: #14161a; font-weight: 600; }
+.st-nav-b.is-on .nav-ico { fill: currentColor; stroke: currentColor; }
+.st-nav-b[data-nav="hist"] .nav-ico,
+.st-nav-b[data-nav="hist"].is-on .nav-ico { fill: none; stroke-width: 2.1; }
+.st-nav-b:active { opacity: 0.65; }
+/* 标准贴底：通栏贴底，顶部细分割线 */
+.st-nav[data-style="flat"] {
+  padding: 2px 4px calc(2px + var(--sab, env(safe-area-inset-bottom, 0px)));
+  background: var(--entry, #fff);
+  border-top: 1px solid var(--border, #e3e5e9);
+  border-radius: 0;
+  box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.05);
+}
+/* 普通悬浮：实心不透明白色圆角卡片，清晰实线边框，完全无磨砂 */
+.st-nav[data-style="float"] {
+  left: 14px; right: 14px;
+  bottom: calc(12px + var(--sab, env(safe-area-inset-bottom, 0px)));
+  padding: 4px 6px; border-radius: 18px;
+  background: var(--entry, #fff);
+  border: 1.5px solid #cfd4dc;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.10);
+}
+html[data-theme="dark"] .st-nav[data-style="float"] {
+  border-color: #3c424d;
+}
+/* 液态玻璃：半透明磨砂胶囊 + 内高光 + 底部彩光折射，与普通悬浮明显区分 */
+html[data-nav-style="liquid"] body {
+  background-image:
+    radial-gradient(58% 24% at 16% 100%, rgba(79, 140, 255, 0.30), transparent 72%),
+    radial-gradient(52% 22% at 84% 100%, rgba(168, 120, 255, 0.26), transparent 70%),
+    radial-gradient(46% 20% at 50% 100%, rgba(64, 200, 190, 0.18), transparent 72%);
+  background-attachment: fixed;
+}
+html[data-theme="dark"][data-nav-style="liquid"] body {
+  background-image:
+    radial-gradient(58% 24% at 16% 100%, rgba(79, 140, 255, 0.28), transparent 72%),
+    radial-gradient(52% 22% at 84% 100%, rgba(168, 120, 255, 0.24), transparent 70%);
+}
+.st-nav[data-style="liquid"] {
+  left: 10px; right: 10px;
+  bottom: calc(8px + var(--sab, env(safe-area-inset-bottom, 0px)));
+  padding: 4px 6px; border-radius: 26px;
+  background: rgba(255, 255, 255, 0.58);
+  -webkit-backdrop-filter: blur(24px) saturate(200%);
+  backdrop-filter: blur(24px) saturate(200%);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14),
+              inset 0 1px 0 rgba(255, 255, 255, 0.85),
+              inset 0 -1px 0 rgba(0, 0, 0, 0.04);
+}
+html[data-theme="dark"] .st-nav[data-style="liquid"] {
+  background: rgba(30, 34, 44, 0.56);
+  border-color: rgba(255, 255, 255, 0.26);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.36),
+              inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+/* 外观页「导航栏样式」：与设置卡片同款白底圆角行 + 白色圆角下拉菜单，选中项打勾 */
+.st-nav-style-wrap { position: relative; margin: 0 0 12px; }
+.st-nav-style-row {
+  display: flex; align-items: center; gap: 10px;
+  width: 100%; min-height: 58px; padding: 12px 14px 12px 16px;
+  font: inherit; font-size: 16px; font-weight: 400;
+  color: var(--text, #1a1c1f); text-align: left;
+  background: var(--entry, #fff); border: 0; border-radius: 10px;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.st-nav-style-row:active { background: rgba(127, 127, 127, 0.08); }
+.st-nav-style-val {
+  margin-left: auto; font-size: 15px; font-weight: 400; white-space: nowrap;
+  color: var(--secondary, #8e8e93);
+}
+.st-nav-style-chev { flex: 0 0 auto; width: 18px; height: 18px; opacity: 0.5; }
+.st-nav-pop {
+  position: absolute; z-index: 5; right: 0; top: calc(100% + 6px);
+  width: min(260px, 100%); padding: 6px;
+  background: var(--entry, #fff); border: 1px solid var(--border, #e3e5e9);
+  border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.14);
+}
+.st-nav-pop[hidden] { display: none; }
+.st-nav-pop-b {
+  display: flex; align-items: center; justify-content: space-between;
+  width: 100%; min-height: 50px; padding: 0 14px;
+  font: inherit; font-size: 16px; color: var(--text, #1a1c1f);
+  background: transparent; border: 0; border-radius: 8px;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.st-nav-pop-b[aria-selected="true"] { font-weight: 600; }
+.st-nav-pop-tick { width: 22px; height: 22px; visibility: hidden; }
+.st-nav-pop-b[aria-selected="true"] .st-nav-pop-tick { visibility: visible; }
 
 .st-layer {
   position: fixed; inset: 0; z-index: 80;
   overflow-y: auto; -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
-  padding-bottom: calc(var(--sab, env(safe-area-inset-bottom, 0px)) + 28px);
+  padding-bottom: calc(var(--sab, env(safe-area-inset-bottom, 0px)) + 88px);
   background: var(--page, #f3f4f6);
   color: var(--text, #1a1c1f);
 }
@@ -137,28 +271,19 @@ const SETTINGS_CSS = `
 .st-page { width: 100%; max-width: 560px; margin: 0 auto; }
 .st-page[hidden] { display: none; }
 
-/* 标题栏比安全区再往上收 8px：安全区高度本身包含状态栏图标下的留白，
-   整段吃满会显得标题悬在中间。收 8px 仍不会压到状态栏图标。 */
+/* 标题栏：标题靠左上角，去掉返回按钮；系统返回键与导航栏负责切页。 */
 .st-bar {
   position: sticky; top: 0; z-index: 3;
-  display: grid; grid-template-columns: 44px 1fr 44px; align-items: center;
+  display: flex; align-items: center;
   height: calc(52px + max(0px, calc(var(--sat, env(safe-area-inset-top, 0px)) - 8px)));
-  padding: max(0px, calc(var(--sat, env(safe-area-inset-top, 0px)) - 8px)) 6px 0;
+  padding: max(0px, calc(var(--sat, env(safe-area-inset-top, 0px)) - 8px)) 16px 0;
   background: var(--page, #f3f4f6);
 }
 .st-title {
-  margin: 0; text-align: center;
-  font-size: 19px; font-weight: 700; letter-spacing: 0.02em;
+  flex: 1 1 auto; min-width: 0; margin: 0; text-align: left;
+  font-size: 20px; font-weight: 700; letter-spacing: 0.02em;
 }
-.st-back {
-  display: flex; align-items: center; justify-content: center;
-  width: 44px; height: 44px; padding: 0;
-  color: var(--text, #1a1c1f);
-  background: transparent; border: 0; border-radius: 12px;
-  cursor: pointer; -webkit-tap-highlight-color: transparent;
-}
-.st-back svg { display: block; }
-.st-back:active { background: rgba(127, 127, 127, 0.14); }
+.st-back { display: none; }
 
 .st-body { padding: 2px 16px 0; }
 .st-group {
@@ -472,6 +597,16 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
   display: block; height: 100%; width: 0;
   border-radius: 3px; background: var(--accent, #0a84ff);
   transition: width 0.3s ease;
+}
+/* Content-Length 未知时没有百分比可填，用往返扫动条表示「仍在下载」，
+   配合「已下载 X MB」文字，避免一直停在 0% 看起来像卡死 */
+.st-dlg-fill.is-unknown {
+  width: 38%; transition: none;
+  animation: st-dlg-sweep 1.25s ease-in-out infinite;
+}
+@keyframes st-dlg-sweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(280%); }
 }
 .st-dlg-prog-t {
   margin: 8px 0 0; font-size: 12.5px; line-height: 1.4;
@@ -1138,7 +1273,7 @@ const SETTINGS_HTML = (aboutList) => `
         <button type="button" class="st-row" id="st-go-theme">
           <span class="st-row-t is-col">
             <span>主题与外观</span>
-            <span class="st-row-s">主题色、动态色彩与深色模式</span>
+            <span class="st-row-s">主题色、深色模式与导航栏样式</span>
           </span>
           <span class="st-row-v" id="st-theme-val">浅色</span>
           <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
@@ -1159,16 +1294,6 @@ const SETTINGS_HTML = (aboutList) => `
 
       <p class="st-group">通用与任务</p>
       <div class="st-card">
-        <button type="button" class="st-row" id="st-go-hist">
-          <span class="st-row-t is-col">
-            <span>画质提升历史记录</span>
-            <span class="st-row-s">查看以前提升过的图片</span>
-          </span>
-          <span class="st-row-v" id="st-hist-count"></span>
-          <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
-               stroke="currentColor" stroke-width="2" stroke-linecap="round"
-               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
-        </button>
         <div class="st-row" id="st-notif">
           <span class="st-row-t is-col">
             <span>通知栏提醒（进度与完成）</span>
@@ -1363,6 +1488,38 @@ const SETTINGS_HTML = (aboutList) => `
       <h2 class="st-title">主题与外观</h2>
     </header>
     <div class="st-body">
+      <p class="st-group">外观</p>
+      <div class="st-nav-style-wrap" id="st-nav-style-wrap">
+        <button type="button" class="st-nav-style-row" id="st-nav-style-row"
+                aria-haspopup="listbox" aria-expanded="false" aria-controls="st-nav-pop">
+          <span>导航栏样式</span>
+          <span class="st-nav-style-val" id="st-nav-style-val">标准贴底</span>
+          <svg class="st-nav-style-chev" viewBox="0 0 24 24" width="22" height="22" fill="none"
+               stroke="currentColor" stroke-width="2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 10l5-5 5 5M7 14l5 5 5-5"/></svg>
+        </button>
+        <div class="st-nav-pop" id="st-nav-pop" role="listbox" aria-label="导航栏样式" hidden>
+          <button type="button" class="st-nav-pop-b" data-nav-style="liquid" role="option" aria-selected="false">
+            <span>液态玻璃</span>
+            <svg class="st-nav-pop-tick" viewBox="0 0 24 24" width="22" height="22" fill="none"
+                 stroke="currentColor" stroke-width="2.4" stroke-linecap="round"
+                 stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 12.5l5 5L20 6.5"/></svg>
+          </button>
+          <button type="button" class="st-nav-pop-b" data-nav-style="float" role="option" aria-selected="false">
+            <span>普通悬浮</span>
+            <svg class="st-nav-pop-tick" viewBox="0 0 24 24" width="22" height="22" fill="none"
+                 stroke="currentColor" stroke-width="2.4" stroke-linecap="round"
+                 stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 12.5l5 5L20 6.5"/></svg>
+          </button>
+          <button type="button" class="st-nav-pop-b" data-nav-style="flat" role="option" aria-selected="true">
+            <span>标准贴底</span>
+            <svg class="st-nav-pop-tick" viewBox="0 0 24 24" width="22" height="22" fill="none"
+                 stroke="currentColor" stroke-width="2.4" stroke-linecap="round"
+                 stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 12.5l5 5L20 6.5"/></svg>
+          </button>
+        </div>
+      </div>
+
       <div class="st-card">
         <button type="button" class="st-tone-h" id="st-tone-h" aria-expanded="true"
                 aria-controls="st-tone-b">
@@ -1854,7 +2011,8 @@ const SETTINGS_JS = `
      手动模式只需把状态栏再对齐一次 */
   window.__wowSyncNight = onSysChange;
 
-  /* 层级：设置列表和主题页各占一层历史，返回键一层层退 */
+  /* 层级：设置列表和主题页各占一层历史，返回键一层层退。
+     进入方式改为底部导航栏三个按钮，不再有右上角齿轮。 */
   var layer = document.getElementById("st-layer");
   var pageMain = document.getElementById("st-main");
   var pageTheme = document.getElementById("st-theme");
@@ -1866,6 +2024,69 @@ const SETTINGS_JS = `
   var pageDiag = document.getElementById("st-diag");
   var steps = [];
 
+  var nav = document.getElementById("st-nav");
+  var navBtns = nav ? nav.querySelectorAll(".st-nav-b") : [];
+  var NAV_STYLE_KEY = "wow.upscale.navStyle";
+  var NAV_STYLE_DEFAULT = "flat";
+  var NAV_STYLE_LABEL = { liquid: "液态玻璃", float: "普通悬浮", flat: "标准贴底" };
+  var NAV_STYLE_TR = { liquid: "nav_style_liquid", float: "nav_style_float", flat: "nav_style_flat" };
+  var navStyleRow = document.getElementById("st-nav-style-row");
+  var navStyleVal = document.getElementById("st-nav-style-val");
+  var navPop = document.getElementById("st-nav-pop");
+  var navPopBtns = navPop ? navPop.querySelectorAll(".st-nav-pop-b") : [];
+
+  function markNav(active) {
+    for (var i = 0; i < navBtns.length; i++) {
+      var on = navBtns[i].getAttribute("data-nav") === active;
+      navBtns[i].classList.toggle("is-on", on);
+      if (on) navBtns[i].setAttribute("aria-current", "page");
+      else navBtns[i].removeAttribute("aria-current");
+    }
+  }
+  function navStyle() {
+    try {
+      var v = localStorage.getItem(NAV_STYLE_KEY);
+      return NAV_STYLE_LABEL[v] ? v : NAV_STYLE_DEFAULT;
+    } catch (e) { return NAV_STYLE_DEFAULT; }
+  }
+  function applyNavStyle(v, save) {
+    var s = NAV_STYLE_LABEL[v] ? v : NAV_STYLE_DEFAULT;
+    if (nav) nav.setAttribute("data-style", s);
+    document.documentElement.setAttribute("data-nav-style", s);
+    if (navStyleVal) navStyleVal.textContent = tr(NAV_STYLE_TR[s]);
+    for (var i = 0; i < navPopBtns.length; i++) {
+      navPopBtns[i].setAttribute("aria-selected",
+        navPopBtns[i].getAttribute("data-nav-style") === s ? "true" : "false");
+    }
+    if (save !== false) {
+      try { localStorage.setItem(NAV_STYLE_KEY, s); } catch (e) {}
+      if (typeof backupSettings === "function") backupSettings();
+    }
+  }
+  function closeNavPop() {
+    if (navPop) navPop.hidden = true;
+    if (navStyleRow) navStyleRow.setAttribute("aria-expanded", "false");
+  }
+  if (navStyleRow) {
+    navStyleRow.addEventListener("click", function (e) {
+      e.stopPropagation();
+      var open = navPop && navPop.hidden;
+      if (navPop) navPop.hidden = !open;
+      navStyleRow.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+  }
+  for (var ni = 0; ni < navPopBtns.length; ni++) {
+    navPopBtns[ni].addEventListener("click", function () {
+      applyNavStyle(this.getAttribute("data-nav-style"));
+      closeNavPop();
+    });
+  }
+  document.addEventListener("click", function (e) {
+    if (navPop && !navPop.hidden && !(e.target && e.target.closest
+        && e.target.closest("#st-nav-style-wrap"))) closeNavPop();
+  });
+  applyNavStyle(navStyle(), false);
+
   function showPage(name) {
     pageMain.hidden = name !== "main";
     pageTheme.hidden = name !== "theme";
@@ -1876,6 +2097,10 @@ const SETTINGS_JS = `
     pageHist.hidden = name !== "hist";
     pageDiag.hidden = name !== "diag";
     layer.scrollTop = 0;
+    markNav(name === "hist" ? "hist" : "set");
+    /* 设置里的二级页（语言、主题与外观等）不显示底部导航栏，
+       主界面、设置主页与历史页保留导航栏 */
+    if (nav) nav.hidden = !layer.hidden && name !== "main" && name !== "hist";
     if (name === "support") supOnShow();
     if (name === "thanks") renderThanks();
     if (name === "lang") renderLang();
@@ -1884,35 +2109,54 @@ const SETTINGS_JS = `
     if (name === "diag") renderDiag();
     render();
   }
-  function openLayer() {
-    if (!layer.hidden) return;
-    layer.hidden = false;
-    document.body.style.overflow = "hidden";
-    steps = ["main"];
-    showPage("main");
-    try { history.pushState({ wowSettings: "main" }, ""); } catch (e) {}
-    refreshCache();
-    if (typeof refreshDir === "function") refreshDir();
-    if (typeof refreshDiagCount === "function") refreshDiagCount();
+  /* 每压一格页面历史都带上 steps 快照；返回时以快照为准校正 steps，
+     弹窗 / 大图 / 导航栏交错时也不会出现 steps 与浏览器历史栈错位。 */
+  function pushStepsState(name) {
+    try { history.pushState({ wowSettings: name, wowSteps: steps.slice() }, ""); } catch (e) {}
+  }
+  function openLayer(target) {
+    var first = target || "main";
+    closeNavPop();
+    if (layer.hidden) {
+      layer.hidden = false;
+      document.body.style.overflow = "hidden";
+      steps = [first];
+      showPage(first);
+      pushStepsState(first);
+      refreshCache();
+      if (typeof refreshDir === "function") refreshDir();
+      if (typeof refreshDiagCount === "function") refreshDiagCount();
+    } else if (first === "main") {
+      if (steps.length > 1 && steps[steps.length - 1] !== "main") history.back();
+      else showPage("main");
+    } else if (steps[steps.length - 1] !== first) {
+      push(first);
+    }
   }
   function closeLayer(fromHistory) {
     if (layer.hidden) return;
+    closeNavPop();
     if (fromHistory) {
       layer.hidden = true;
       document.body.style.overflow = "";
       steps = [];
+      markNav("home");
+      if (nav) nav.hidden = false;
       return;
     }
     try { history.back(); } catch (e) { closeLayer(true); }
   }
 
-  window.addEventListener("popstate", function () {
+  window.addEventListener("popstate", function (e) {
     if (skipPop > 0) { skipPop--; return; }
     /* 确认弹窗开着时，返回键先关它，当作「否」。
        这一下已经弹掉了页面的一格历史，补回来，层级才不会错位。 */
     if (cf && !cf.hidden) {
       closeCf(false);
-      try { history.pushState({ wowSettings: steps[steps.length - 1] || "main" }, ""); } catch (e) {}
+      try {
+        history.pushState({ wowSettings: steps[steps.length - 1] || "main",
+                            wowSteps: steps.slice() }, "");
+      } catch (err) {}
       return;
     }
     /* 弹窗开着时，返回键先关弹窗 */
@@ -1920,21 +2164,53 @@ const SETTINGS_JS = `
     /* 历史大图占一层历史，返回键先收起大图，底下的设置页留在原位 */
     if (viewBox && !viewBox.hidden) { closeView(false); return; }
     if (layer.hidden || !steps.length) return;
-    steps.pop();
+    if (e && e.state && Array.isArray(e.state.wowSteps)) steps = e.state.wowSteps.slice();
+    else steps.pop();
     var top = steps[steps.length - 1];
     if (top) showPage(top);
     else closeLayer(true);
   });
 
-  document.getElementById("st-open").addEventListener("click", openLayer);
   document.getElementById("st-close").addEventListener("click", function () { closeLayer(false); });
+
+  /* 底部导航栏：功能回工具页，历史直达历史页，设置进设置列表。
+     历史直达不走 history.back()/条件 push：弹窗或大图历史层与 steps 偶尔错位时，
+     push() 会因 steps 顶端已是 hist 直接返回，表现为「点了没反应」。 */
+  function openHistDirect() {
+    closeNavPop();
+    if (layer.hidden) { openLayer("hist"); return; }
+    if (steps[steps.length - 1] === "hist") { showPage("hist"); return; }
+    steps.push("hist");
+    showPage("hist");
+    pushStepsState("hist");
+  }
+  function popNav(btn) {
+    if (!btn) return;
+    btn.classList.remove("is-popping");
+    void btn.offsetWidth; /* 强制重排，保证连续点击同一按钮也能重播弹跳 */
+    btn.classList.add("is-popping");
+  }
+  if (nav) {
+    for (var bi = 0; bi < navBtns.length; bi++) {
+      navBtns[bi].addEventListener("animationend", function () {
+        this.classList.remove("is-popping");
+      });
+      navBtns[bi].addEventListener("click", function () {
+        popNav(this);
+        var dest = this.getAttribute("data-nav");
+        if (dest === "home") closeLayer(false);
+        else if (dest === "hist") openHistDirect();
+        else openLayer("main");
+      });
+    }
+  }
 
   /* 二级页压一层历史，返回键、返回箭头都走 history.back() */
   function push(name) {
     if (steps[steps.length - 1] === name) return;
     steps.push(name);
     showPage(name);
-    try { history.pushState({ wowSettings: name }, ""); } catch (e) {}
+    pushStepsState(name);
   }
   document.getElementById("st-theme-back").addEventListener("click", function () {
     if (steps.length > 1) history.back();
@@ -1968,9 +2244,7 @@ const SETTINGS_JS = `
   });
   document.getElementById("st-hist-back").addEventListener("click", function () {
     if (steps.length > 1) history.back();
-  });
-  document.getElementById("st-go-hist").addEventListener("click", function () {
-    push("hist");
+    else closeLayer(false);
   });
   document.getElementById("st-diag-back").addEventListener("click", function () {
     if (steps.length > 1) history.back();
@@ -1984,6 +2258,7 @@ const SETTINGS_JS = `
       localStorage.setItem("wow.upscale.onboarded", "0");
       localStorage.removeItem("wow.upscale.obPage");
     } catch (e) {}
+    try { if (window.WowNative) window.WowNative.setOnboarded(false); } catch (e) {}
     backupSettings();
     closeLayer();
     if (window.__wowOnboarding) window.__wowOnboarding.show();
@@ -3059,7 +3334,7 @@ const SETTINGS_JS = `
   var autoChecking = false;
   /* 下载活在原生线程，弹窗随时可开可关；这份状态是唯一真源，
      phase: idle / found / downloading / verifying / done / failed */
-  var up = { phase: "idle", rel: null, pct: 0, version: "", where: "", msg: "", seq: 0,
+  var up = { phase: "idle", rel: null, pct: 0, got: 0, known: true, version: "", where: "", msg: "", seq: 0,
              speedState: "", speedBest: "", speedCode: -1 };
   var SKIP_KEY = "wow.upscale.skipVer";
 
@@ -3201,12 +3476,18 @@ const SETTINGS_JS = `
     }
 
     var showProg = up.phase === "downloading" || up.phase === "verifying";
+    var unknown = up.known === false || up.pct < 0;
+    var mbText = ((up.got || 0) / 1048576).toFixed(1);
     if (prog) prog.hidden = !showProg;
-    if (showProg && fill) fill.style.width = Math.max(0, Math.min(100, up.pct)) + "%";
+    if (showProg && fill) {
+      fill.classList.toggle("is-unknown", unknown);
+      if (!unknown) fill.style.width = Math.max(0, Math.min(100, up.pct)) + "%";
+    }
     if (showProg && progT) {
       progT.textContent = up.phase === "verifying"
         ? tr("update_verifying", { v: v })
-        : tr("update_downloading", { v: v, p: up.pct });
+        : (unknown ? tr("update_dl_unknown", { v: v, mb: mbText })
+                   : tr("update_downloading", { v: v, p: up.pct }));
     }
     /* 下载开始后「跳过此版本」就不再是有意义的下一步 */
     if (skip) skip.hidden = up.phase !== "found";
@@ -3218,8 +3499,10 @@ const SETTINGS_JS = `
     else if (up.phase === "done") { label = "update_installing"; enabled = false; }
     else if (up.phase === "failed") { label = "update_redownload"; enabled = true; }
     if (now) {
-      now.textContent = (label === "update_downloading" || label === "update_verifying")
-        ? tr(label, { v: v, p: up.pct }) : tr(label, { v: v });
+      now.textContent = label === "update_downloading" && unknown
+        ? tr("update_dl_unknown", { v: v, mb: mbText })
+        : ((label === "update_downloading" || label === "update_verifying")
+          ? tr(label, { v: v, p: up.pct }) : tr(label, { v: v }));
       now.disabled = !enabled;
     }
     if (later) later.hidden = up.phase === "done";
@@ -3246,7 +3529,8 @@ const SETTINGS_JS = `
   }
 
   function resetUp() {
-    up.phase = "idle"; up.rel = null; up.pct = 0; up.version = ""; up.where = ""; up.msg = "";
+    up.phase = "idle"; up.rel = null; up.pct = 0; up.got = 0; up.known = true;
+    up.version = ""; up.where = ""; up.msg = "";
     up.speedState = ""; up.speedBest = ""; up.speedCode = -1;
   }
 
@@ -3261,14 +3545,15 @@ const SETTINGS_JS = `
       if (!d.hasUpdate) {
         resetUp();
         if (upVal) upVal.textContent = tr("update_latest_v", { v: d.currentName || appVer });
-        if (!auto) toast(tr("update_latest_toast", { v: d.currentName || appVer }));
-        /* 已经是最新了。让原生清掉严格旧版的安装包残留；同版本重试包
+        /* 「已是最新版本」由原生桌面胶囊弹出，应用内不再叠加 toast。
+           让原生清掉严格旧版的安装包残留；同版本重试包
            （例如系统安装器拒签后准备重装）保留，避免触发 ENOENT。 */
         native("cleanUpdate");
         return;
       }
       if (upVal) upVal.textContent = tr("update_found_short", { v: d.versionName });
-      up.phase = "found"; up.rel = d; up.pct = 0; up.version = d.versionName || "";
+      up.phase = "found"; up.rel = d; up.pct = 0; up.got = 0; up.known = true;
+      up.version = d.versionName || "";
       up.where = ""; up.msg = "";
       /* 手动点检查更新也弹窗；自动检查尊重「跳过此版本」 */
       if (auto && skippedVersion() === d.versionName) return;
@@ -3286,12 +3571,16 @@ const SETTINGS_JS = `
       return;
     }
     if (ev.type === "progress") {
-      var pct = d.total > 0 ? Math.min(99, Math.round(d.got * 100 / d.total)) : 0;
+      var known = d.total > 0;
+      var pct = known ? Math.min(99, Math.round(d.got * 100 / d.total)) : -1;
       if (up.phase !== "downloading" && up.phase !== "verifying") {
         up.phase = "downloading"; up.pct = 0;
       }
       up.pct = pct;
-      if (upVal) upVal.textContent = pct + "%";
+      up.got = d.got || 0;
+      up.known = known;
+      if (upVal) upVal.textContent = known ? pct + "%"
+        : tr("update_dl_mb", { mb: (up.got / 1048576).toFixed(1) });
       renderDlg();
       return;
     }
@@ -3330,10 +3619,11 @@ const SETTINGS_JS = `
   function startDownload(d) {
     if (!d || up.phase === "downloading" || up.phase === "verifying") return;
     up.seq++;  /* 让上一次 downloaded 的复位定时器失效 */
-    up.phase = "downloading"; up.pct = 0; up.rel = d; up.version = d.versionName || "";
+    up.phase = "downloading"; up.pct = 0; up.got = 0; up.known = d.size > 0;
+    up.rel = d; up.version = d.versionName || "";
     up.where = ""; up.msg = "";
     skipVersion("");  /* 主动下载新版就清掉旧的跳过记录 */
-    if (upVal) upVal.textContent = "0%";
+    if (upVal) upVal.textContent = up.known ? "0%" : tr("update_dl_mb", { mb: "0.0" });
     renderDlg();
     /* 装新版前再镜像一次偏好：更新本身不动 localStorage，这一步是兜底，
        防的是安装过程中 WebView 数据被系统单独清掉。 */
@@ -3499,14 +3789,12 @@ const SETTINGS_JS = `
 
   /* ── 历史记录 ─────────────────────────────────────────
      算完一张图，tools.js 会回调 __wowHistoryAdd（站点没有原生存储，不定义就跳过）。
-     列表做成设置「通用」里的入口 + 二级页，右上角进选择模式可批量删除。 */
+     列表由底部导航栏「历史」直达，右上角进选择模式可批量删除。 */
   var histGrid = document.getElementById("tol-hist-grid");
   var histEmpty = document.getElementById("tol-hist-empty");
   var histPick = document.getElementById("st-hist-pick");
   var histActions = document.getElementById("st-hist-actions");
   var histDel = document.getElementById("st-hist-del");
-  var histCount = document.getElementById("st-hist-count");
-  var histEntry = document.getElementById("st-go-hist");
   var viewBox = document.getElementById("tol-view");
   var viewImg = document.getElementById("tol-view-img");
   var viewMeta = document.getElementById("tol-view-meta");
@@ -3577,7 +3865,6 @@ const SETTINGS_JS = `
     histList = list;
     histGrid.innerHTML = "";
     histEmpty.hidden = list.length > 0;
-    if (histCount) histCount.textContent = list.length ? tr("hist_count", { n: list.length }) : "";
     for (var i = 0; i < list.length; i++) {
       (function (it) {
         var cell = document.createElement("button");
@@ -3620,10 +3907,29 @@ const SETTINGS_JS = `
   }
 
   function openView(id, it) {
-    var d = native("historyLoad", id);
-    if (!d) { toast(tr("toast_hist_missing")); loadHist(); return; }
+    var src = "";
+    if (window.WowNative && typeof window.WowNative.historyLoad === "function") {
+      /* 大图走站内流式 URL，由 shouldInterceptRequest 直接读历史文件；
+         不再把几十 MB 的 Base64 经 JS 桥搬回 Java 堆，避免查看失败或 OOM */
+      var ext = (it && (it.ext === "webp" || it.mime === "image/webp")) ? "webp" : "png";
+      src = "https://appassets.androidplatform.net/__wow_hist/"
+          + encodeURIComponent(id) + "." + ext;
+    } else {
+      var d = native("historyLoad", id);
+      if (!d) { toast(tr("toast_hist_missing")); loadHist(); return; }
+      src = d;
+    }
     viewId = id;
-    if (viewImg) viewImg.src = d;
+    if (viewImg) {
+      viewImg.onerror = function () {
+        viewImg.onerror = null;
+        toast(tr("toast_hist_missing"));
+        /* 大图层压过一格 history，加载失败关闭时要一并吃掉它，
+           否则之后返回键会多按一次且弹错层级 */
+        closeView(true);
+      };
+      viewImg.src = src;
+    }
     if (viewMeta) {
       viewMeta.textContent = "";
       var lines = histMeta(it);
@@ -3662,7 +3968,12 @@ const SETTINGS_JS = `
     });
     document.getElementById("tol-view-save").addEventListener("click", function () {
       if (!viewId || !viewImg) return;
-      /* 历史项可能是 webp，后缀要跟着实际格式走，存出来才是能打开的图 */
+      /* 站内流式 URL 时按 id 让原生直接读历史文件保存 */
+      if (window.WowNative && typeof window.WowNative.saveHistoryImage === "function") {
+        try { window.WowNative.saveHistoryImage(viewId); } catch (e) {}
+        return;
+      }
+      /* 回退：dataUrl 场景。历史项可能是 webp，后缀要跟着实际格式走 */
       var comma = viewImg.src.indexOf(",");
       var head = comma >= 0 ? viewImg.src.slice(0, comma) : "";
       var ext = head.indexOf("image/webp") >= 0 ? "webp" : "png";
@@ -3728,8 +4039,11 @@ const SETTINGS_JS = `
 
   loadHist();
   window.__wowHistReload = loadHist;
-  /* 站点版没有原生存储，入口不显示 */
-  if (!canHist() && histEntry) histEntry.hidden = true;
+  /* 站点/桌面版没有原生存储，底部导航栏不显示「历史」 */
+  if (!canHist()) {
+    var navHist = document.getElementById("nav-hist");
+    if (navHist) navHist.hidden = true;
+  }
 
   apply();
   refreshCache();
@@ -3891,6 +4205,7 @@ const ONBOARDING_JS = `
       localStorage.setItem(DONE, "1");
       localStorage.removeItem(PAGE);
     } catch (e) {}
+    native("setOnboarded", true);
     try { if (window.__wowBackupSettings) window.__wowBackupSettings(); } catch (e) {}
     window.__wowObPerms = null;
     layer.classList.add("is-out");
@@ -3971,7 +4286,13 @@ const ONBOARDING_JS = `
 
   var done = "0";
   try { done = localStorage.getItem(DONE) || "0"; } catch (e) {}
-  if (done !== "1") show();
+  /* 原生偏好里的引导完成标记优先：WebView 数据被清或覆盖安装新版本后也不再弹引导页 */
+  if (native("isOnboarded") === true) done = "1";
+  if (done === "1") {
+    try { localStorage.setItem(DONE, "1"); } catch (e) {}
+  } else {
+    show();
+  }
 })();
 `;
 
@@ -3997,12 +4318,7 @@ function page() {
   const css = toolCss();
   const bundle = toolMarkup();
   const body = bundle.html;
-  /* 设置入口钉在卡片右上角 */
-  const markup = body.replace(
-    '<div class="tool-root" id="tool-upscale">',
-    '<div class="tool-root" id="tool-upscale">\n' + GEAR
-  );
-  must(markup !== body, "工具容器标记变了，设置齿轮插不进去");
+  must(body.includes('<div class="tool-root" id="tool-upscale">'), "工具容器标记变了，应用包插不进导航栏");
   const i18nScript = buildI18nScript();
 
   return `<!DOCTYPE html>
@@ -4064,30 +4380,28 @@ body {
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: none;
 }
-/* 安全区：刘海与手势条。工具本体靠上排布，顶部留一小段空白即可。 */
+/* 安全区：刘海与手势条。核心功能（模型与选图卡片）垂直居中于屏幕，
+   底部留白让开固定导航栏，不把功能挤进导航栏。 */
 #app {
   display: flex;
   flex-direction: column;
-  justify-content: flex-start;
+  justify-content: center;
   align-items: center;
   min-height: 100vh;
-  padding: calc(var(--sat, env(safe-area-inset-top, 0px)) + 10px) 16px
-           calc(var(--sab, env(safe-area-inset-bottom, 0px)) + 18px);
+  padding: calc(var(--sat, env(safe-area-inset-top, 0px)) + 18px) 16px
+           calc(var(--sab, env(safe-area-inset-bottom, 0px)) + 82px);
 }
 /* 卡片底板在应用里不需要：站点那块实底是为了压住壁纸，应用底色是纯色。
-   去掉背景、边框和圆角。顶部留白加大，把标题压到画面偏下，跟右上角
-   固定的设置齿轮拉开层次；齿轮是 fixed 定位，不跟着内容一起下移。
+   去掉背景、边框和圆角。底部留白让开固定导航栏，内容不会被遮住。
    选择器带 #app 是为了压过下面从 site.css 截过来的 .tool-root。 */
 #app .tool-root {
   width: 100%;
   margin: 0;
-  padding: 124px 4px 6px;
+  padding: 24px 4px 6px;
   background: none;
   border: 0;
   border-radius: 0;
 }
-/* 齿轮中间的孔跟着页面底色挖，不跟卡片色 */
-.tool-root .st-gear-hole { fill: var(--page); }
 
 ${css}
 ${SETTINGS_CSS}
@@ -4097,10 +4411,11 @@ ${ONBOARDING_CSS}
 <body>
 ${ONBOARDING_HTML}
 <div id="app">
-${markup}
+${body}
 </div>
 ${SETTINGS_HTML(bundle.about)}
 ${HISTORY_VIEW}
+${NAV_HTML}
 <script src="/tools.js" defer></script>
 <script>${SETTINGS_JS}</script>
 <script>${ONBOARDING_JS}</script>

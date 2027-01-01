@@ -443,6 +443,197 @@ let deskTestOk = true;
 try { execFileSync(process.execPath, ["scripts/test-desktop.mjs"], { cwd: ROOT, stdio: "pipe" }); }
 catch (e) { deskTestOk = false; fails.push("H7 桌面端回归测试: " + String(e.stderr || e).slice(0, 200)); }
 ok("H7 桌面端本地服务与 Electron 配置回归测试", deskTestOk);
+const mainFile = "android-app/app/src/main/java/com/wow/upscale/MainActivity.java";
+has("H8 历史索引损坏隔离与顶层类型校验", mainFile,
+  ["quarantineBadIndex(f,", "instanceof org.json.JSONArray", "a.optJSONObject(i) == null"]);
+has("H9 histTrim 按磁盘实际大小裁剪", mainFile,
+  ["histFileBytes(dir,", "sizes[i] = actual", 'o.put("bytes", actual)']);
+has("H10 clearDir canonical 与符号链接防护", mainFile,
+  ["Files.isSymbolicLink(f.toPath())", "root.getPath() + File.separator", "clearDirInner(root, root)"]);
+const settingKeysMatch = /const SETTING_KEYS = (\[[\s\S]*?\]);/.exec(bundle);
+ok("H11 JS 设置 JSON 白名单与前端 SETTING_KEYS 一致",
+  !!settingKeysMatch && (() => {
+    const keys = JSON.parse(settingKeysMatch[1]);
+    return keys.length === 11
+      && keys.every((k) => java.includes(`"${k}"`))
+      && java.includes("private static final String[] JS_SETTING_KEYS")
+      && java.includes("JSONObject clean = new JSONObject()");
+  })());
+
+/* 10. 类别 I：来源可信与供应链签名 */
+const signing = JSON.parse(read("docs/signing.json"));
+ok("H12 APK 签名证书固定与下载/复用双校验",
+  /^[0-9a-f]{64}$/.test(signing.certSha256)
+  && java.includes(`"${signing.certSha256}"`)
+  && java.includes("OFFICIAL_CERT_SHA256")
+  && java.includes("private boolean apkCertMatches(File apk)")
+  && java.includes("PackageManager.GET_SIGNING_CERTIFICATES")
+  && java.includes("MessageDigest.isEqual(")
+  && java.includes("if (!apkCertMatches(out))")
+  && java.includes("if (!apkCertMatches(f)) return false;"));
+const pubKey = JSON.parse(read("docs/manifest-public-key.json"));
+let sigVerifyOk = true;
+try {
+  execFileSync(process.execPath, ["scripts/sign-manifest.mjs", "verify", "docs/asset-hashes.json"],
+    { cwd: ROOT, stdio: "pipe" });
+} catch (e) { sigVerifyOk = false; fails.push("H13 资产清单签名验签: " + String(e.stderr || e).slice(0, 200)); }
+ok("H13 清单签名、公钥内置与客户端验签",
+  sigVerifyOk
+  && pubKey.algorithm === "RSA-3072 / SHA256withRSA"
+  && /^[A-Za-z0-9+/=]{300,}$/.test(pubKey.spkiBase64)
+  && java.includes(`"${pubKey.spkiBase64}"`)
+  && java.includes('Signature.getInstance("SHA256withRSA")')
+  && java.includes("private static boolean verifyManifestSig(byte[] body, String sigBase64)")
+  && java.includes("L10n.t(\"err_manifest_sig\")"));
+const verifyRel = read("scripts/verify-release.mjs");
+ok("H14 官方发布页哈希交叉验证脚本",
+  ["releases/latest", "static/dl/upscale.json", "apksigner", "docs/signing.json",
+   "wow-d9s.pages.dev", "wow-blog.app.workbuddy.host"].every((n) => verifyRel.includes(n)));
+const lockStr = read("desktop/package-lock.json");
+const resolved = [...lockStr.matchAll(/"resolved":\s*"([^"]+)"/g)].map((m) => m[1]);
+ok("H15 官方 registry 依赖审计（npm 锁文件全为官方 HTTPS + Gradle 官方源优先）",
+  resolved.length > 100
+  && resolved.every((u) => u.startsWith("https://registry.npmjs.org/"))
+  && !/http:\/\/|mirrors\.tencent\.com|npmmirror\.com/.test(lockStr)
+  && read(".github/workflows/code-check.yml").includes("--registry=https://registry.npmjs.org")
+  && read("android-app/settings.gradle").indexOf("google()")
+      < read("android-app/settings.gradle").indexOf("maven.aliyun.com")
+  && fs.existsSync(path.join(ROOT, "android-app/app/gradle.lockfile")));
+const sources = assetHash.sources || [];
+const srcFiles = sources.flatMap((s) => s.files || []);
+const allowedUpstream = [
+  "https://github.com/bilibili/Real-CUGAN",
+  "https://github.com/xinntao/Real-ESRGAN",
+  "https://github.com/Tencent/ncnn",
+];
+const thirdParty = read("许可证/THIRD-PARTY.md");
+ok("H16 原生库与模型来源登记、白名单与许可依据一致",
+  Array.isArray(sources) && sources.length === 3
+  && sources.every((s) => allowedUpstream.includes(s.upstream)
+      && s.release.startsWith(s.upstream + "/")
+      && Array.isArray(s.files) && s.files.length > 0)
+  && srcFiles.length === Object.keys(assetHash.files).length
+  && new Set(srcFiles).size === srcFiles.length
+  && srcFiles.every((f) => f in assetHash.files)
+  && srcFiles.sort().join("\n") === Object.keys(assetHash.files).sort().join("\n")
+  && allowedUpstream.every((u) => thirdParty.includes(u)));
+
+/* 11. 类别 J：大图内存、任务恢复与弱网可靠性 */
+ok("H17 大图内存限制（长边+总像素）与页面重建任务恢复",
+  ["function memGuardMessage(bmp, p)", "pixels <= limit * limit", "outMB",
+   "function saveTaskMeta()", "function restoreTaskMeta()", "function recoverNcnnDone()",
+   'window.addEventListener("pageshow"', "window.WowNative.ncnnStatus()"].every((n) => tools.includes(n))
+  && java.includes("public synchronized String ncnnStatus()")
+  && java.includes('o.put("resultReady", ncnnResultJson != null)'));
+ok("H18 下载总长未知时的不确定进度显示",
+  java.includes("long total = c.getContentLengthLong();")
+  && !java.includes("if (total <= 0) total = expect;")
+  && bundle.includes(".st-dlg-fill.is-unknown")
+  && bundle.includes("var known = d.total > 0;")
+  && bundle.includes('tr("update_dl_unknown"')
+  && bundle.includes('tr("update_dl_mb"'));
+ok("H19 推理失败的具体原因提示（含多语言键）",
+  ["function friendlyInferError(raw)", "infer_err_oom", "infer_err_gpu",
+   'console.warn("upscale infer error:"', "say(friendlyInferError(err && err.message))"].every((n) => tools.includes(n))
+  && ["infer_err_oom", "infer_err_timeout", "infer_err_gpu", "infer_err_busy",
+      "infer_err_io", "infer_err_generic", "infer_recovered"].every((k) => k in I18N["zh-CN"]));
+ok("H20 下载 .part 临时文件与残留清理",
+  java.includes('out.getName() + ".part"')
+  && java.includes("part.renameTo(out)")
+  && java.includes('endsWith(".part") || name.endsWith(".tmp")')
+  && java.includes('if (Files.isSymbolicLink(f.toPath())) { f.delete(); return; }')
+  && java.includes('err_download_rename'));
+ok("H21 弱网诊断上报指数退避",
+  ["REPORT_BACKOFF_BASE_MS = 30 * 1000L", "REPORT_BACKOFF_MAX_MS = 30 * 60 * 1000L",
+   "private static boolean inReportBackoff(Context ctx)",
+   "private static void noteReportFailure(Context ctx)",
+   "private static void resetReportBackoff(Context ctx)",
+   "if (!autoReport(ctx) || inReportBackoff(ctx)) return;",
+   "if (ctx == null || !autoReport(ctx) || inReportBackoff(ctx)) return;"].every((n) => diag.includes(n)));
+
+/* 12. 类别 K：底部导航栏、外观样式与更新提示 */
+ok("H22 底部导航栏三按钮、参考图线框图标、三种样式且移除右上角设置与设置内历史入口",
+  ['<nav class="st-nav" id="st-nav" data-style="flat"',
+   'data-nav="home" id="nav-home"', 'data-nav="hist" id="nav-hist"',
+   'data-nav="set" id="nav-set"', 'class="nav-ico" fill-rule="evenodd"',
+   '.st-nav-b.is-on .nav-ico { fill: currentColor; stroke: currentColor; }',
+   '.st-nav[data-style="liquid"]', '.st-nav[data-style="float"]',
+   '.st-nav[data-style="flat"]', 'function markNav(active)', 'openLayer("hist")'].every((n) => bundle.includes(n))
+  && !bundle.includes('id="st-open"') && !bundle.includes('class="st-gear"')
+  && !bundle.includes('id="st-go-hist"') && !bundle.includes('id="st-hist-count"'));
+ok("H23 外观页导航栏样式下拉与偏好持久化（默认标准贴底）",
+  ['id="st-nav-style-row"', 'data-nav-style="liquid"', 'data-nav-style="float"',
+   'data-nav-style="flat" role="option" aria-selected="true"',
+   'var NAV_STYLE_DEFAULT = "flat"', 'var NAV_STYLE_KEY = "wow.upscale.navStyle"',
+   'function applyNavStyle(v, save)', 'applyNavStyle(navStyle(), false)'].every((n) => bundle.includes(n)));
+ok("H24 悬浮窗已移除，更新结果走系统 Toast 与十一语",
+  !read("android-app/app/src/main/AndroidManifest.xml").includes("SYSTEM_ALERT_WINDOW")
+  && !java.includes("TYPE_APPLICATION_OVERLAY") && !java.includes("getOverlayState()")
+  && !java.includes("openOverlaySettings()") && !bundle.includes("st-overlay-perm")
+  && ["Toast.makeText(MainActivity.this, tip, Toast.LENGTH_LONG).show()",
+      'L10n.t(MainActivity.this, "toast_update_found"',
+      'L10n.t(MainActivity.this, "toast_update_latest")'].every((n) => java.includes(n))
+  && ["toast_update_latest", "toast_update_found"].every((k) => k in ni18n["zh-CN"]));
+ok("H25 导航栏与外观样式文案十一语齐备",
+  ["nav_home", "nav_hist", "nav_style_title", "nav_style_liquid",
+   "nav_style_float", "nav_style_flat"].every((k) => langs.every((l) => typeof I18N[l][k] === "string" && I18N[l][k]))
+  && bundle.includes("tr(NAV_STYLE_TR[s])"));
+ok("H26 二级页收起导航栏、标题左移去返回键、核心功能居中且升级不重放引导",
+  ['if (nav) nav.hidden = !layer.hidden && name !== "main" && name !== "hist";',
+   'if (nav) nav.hidden = false;', '.st-back { display: none; }',
+   'margin: 0; text-align: left;', 'justify-content: center;\n  align-items: center;',
+   'native("isOnboarded") === true', 'native("setOnboarded", true)',
+   'window.WowNative.setOnboarded(false)'].every((n) => bundle.includes(n))
+  && ['PREF_ONBOARDED = "onboarded_done"', 'public boolean isOnboarded()',
+      'public void setOnboarded(boolean done)'].every((n) => java.includes(n)));
+ok("H27 外观页导航栏样式为白底圆角卡片行，不与页面背景融成隐形裸行",
+  ['.st-nav-style-wrap { position: relative; margin: 0 0 12px; }',
+   'background: var(--entry, #fff); border: 0; border-radius: 10px;',
+   '.st-nav-style-row:active', '.st-nav-pop-b'].every((n) => bundle.includes(n))
+  && !bundle.includes('background: var(--tertiary, #eceef1); border: 0; border-radius: 20px;'));
+ok("H28 标题撑满使右侧按钮靠右、历史直达不依赖 history 栈、历史大图走站内流式 URL",
+  ['flex: 1 1 auto; min-width: 0; margin: 0; text-align: left;',
+   'function openHistDirect()', 'else if (dest === "hist") openHistDirect();',
+   'https://appassets.androidplatform.net/__wow_hist/',
+   'window.WowNative.saveHistoryImage(viewId)'].every((n) => bundle.includes(n))
+  && ['String p = u.getPath();', 'p.startsWith("/__wow_hist/")',
+      'WebResourceResponse serveHistoryImage(String path)',
+      'public void saveHistoryImage(final String id)',
+      'safeHistFile(histDir(), id + "." + ext)'].every((n) => java.includes(n)));
+ok("H29 底部导航栏功能/历史/设置点击图标弹跳（缩零变淡→弹出→回弹）且连点可重播",
+  ['@keyframes stNavTapPop',
+   '28% { transform: scale(0.72); opacity: 0.45; }',
+   '48%, 58% { transform: scale(0); opacity: 0; }',
+   '72% { transform: scale(1.22); opacity: 0.82; }',
+   'animation: stNavTapPop 700ms',
+   '.st-nav-b.is-popping svg {',
+   'function popNav(btn)', 'void btn.offsetWidth;', 'popNav(this);',
+   'navBtns[bi].addEventListener("animationend"'].every((n) => bundle.includes(n)));
+ok("H30 返回栈带 steps 快照防错位、历史大图保存走文件流不拼 Base64",
+  ['function pushStepsState(name)', 'wowSteps: steps.slice()',
+   'if (e && e.state && Array.isArray(e.state.wowSteps)) steps = e.state.wowSteps.slice();',
+   'if (steps[steps.length - 1] === "hist") { showPage("hist"); return; }'].every((n) => bundle.includes(n))
+  && ['private interface ImageSink', 'private String saveWith(',
+      'private String saveToTree(Uri tree, String fileName, String mime, ImageSink sink)',
+      'saveWith("wow-history-" + n + "." + finalExt, mime, new ImageSink()',
+      'cv.put(MediaStore.Downloads.MIME_TYPE, mime);'].every((n) => java.includes(n))
+  && !java.includes('String d = historyLoad(id);'));
+ok("H31 历史大图加载失败时一并消费其压入的历史层，避免返回键多弹一格",
+  /viewImg\.onerror\s*=\s*function\s*\(\)\s*\{[\s\S]{0,300}?closeView\(true\)/.test(bundle));
+ok("H32 普通悬浮（实心不透明）与液态玻璃（半透明磨砂+底光折射）外观明显区分",
+  ['border: 1.5px solid #cfd4dc;', 'border-radius: 18px;',
+   'html[data-nav-style="liquid"] body {', 'background-attachment: fixed;',
+   'background: rgba(255, 255, 255, 0.58);',
+   '-webkit-backdrop-filter: blur(24px) saturate(200%);',
+   'border: 1px solid rgba(255, 255, 255, 0.72);',
+   'document.documentElement.setAttribute("data-nav-style", s);'].every((n) => bundle.includes(n)));
+ok("H33 恢复任务不拼 CSS 选择器且缩略图读取设 256KB 上限",
+  ['radios[ri].value === m.model',
+   "var radios = root.querySelectorAll('input[name=\"tol-model\"]');"].every((n) =>
+      tools.includes(n) && toolsGen.includes(n))
+  && !tools.includes("querySelector('input[name=\"tol-model\"][value=\"' + m.model")
+  && java.includes('if (len <= 0 || len > 256L * 1024) return null;')
+  && !java.includes('len > 512L * 1024 * 1024'));
 
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(`回归断言: ${pass} 通过, ${fails.length} 失败`);

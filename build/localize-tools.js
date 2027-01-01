@@ -42,8 +42,6 @@ function localizeTools(src) {
       'say(' + T("t_preparing") + ');'],
     ['dimsEl.textContent = from + " → " + cw + " × " + ch + "（" + f + " 倍）";',
       'dimsEl.textContent = from + " → " + cw + " × " + ch + ' + T("t_times", "{ n: f }") + ';'],
-    ['say("失败了：" + ((err && err.message) || String(err)));',
-      'say(' + T("t_failed", "{ msg: (err && err.message) || String(err) }") + ');'],
     ['throw new Error("画布不可用");',
       'throw new Error(' + T("t_no_canvas") + ');'],
     ['say("正在打包图片…");',
@@ -54,10 +52,6 @@ function localizeTools(src) {
       '} catch (e) { say(' + T("t_pack_fail") + '); }'],
     ['say("完成，可以保存了");',
       'say(' + T("t_done") + ');'],
-    ['var msg = "图片长边 " + maxSide + " 像素，超过内存保护阈值 " + p.memLimit\n          + "，继续可能导致应用闪退。仍要处理吗？";',
-      'var msg = ' + T("t_mem_warn", "{ side: maxSide, limit: p.memLimit }") + ';'],
-    ['say("已跳过这张超大图，可在「性能与内存保护」里调整阈值");',
-      'say(' + T("t_mem_skip") + ');'],
     ['window.WowNative.notifyProgress(pct, "画质提升");',
       'window.WowNative.notifyProgress(pct, ' + T("t_notif_title") + ');']
   ];

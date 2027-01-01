@@ -1,0 +1,7 @@
+{
+  "note": "官方 APK 签名证书固定指纹。客户端在安装任何更新包前校验证书 SHA-256，门禁与 verify-release.mjs 核对正式包与线上 Release 一致；换签名密钥时须同步改 MainActivity.java 的 OFFICIAL_CERT_SHA256 并走一次完整发版验证。",
+  "algorithm": "APK Signing Block / JAR 签名证书 DER 的 SHA-256",
+  "alias": "wow",
+  "subject": "CN=Wow Upscale, OU=Wow, O=Wow, L=Beijing, ST=Beijing, C=CN",
+  "certSha256": "f45c4c6017e89abca773f06225a7ba0cedc76a7ce1d306333102af93366223a8"
+}

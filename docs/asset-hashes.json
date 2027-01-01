@@ -1,5 +1,5 @@
 {
-  "note": "模型与原生库 SHA-256 快照，CI 门禁逐项校验；替换上游文件或升级版本时须同步更新本清单与 许可证/THIRD-PARTY.md。",
+  "note": "模型与原生库 SHA-256 与上游来源快照，CI 门禁逐项校验；替换上游文件或升级版本时须同步更新本清单、.sig 签名与 许可证/THIRD-PARTY.md。",
   "files": {
     "_appsrc/tools/upscale/models/RealCUGAN/realcugan_2x_nodenoise.onnx": "c24ad3f29209862b284aaf39a9a3d16e4effc3dfd4a0b56e7bc9d4a89cdeb945",
     "_appsrc/tools/upscale/models/RealESRGAN/animevideov3_x2_256.onnx": "139f166bd2b955c7d4cd31ca2616eb97dacc4365c1c315d880735ce72a0663d9",
@@ -18,5 +18,48 @@
     "android-app/native-models/up2x-no-denoise.param": "0ce323af8f840a68f7d43df195cb413184583f8ee3c43a3c1fdcb1c7b7f56821",
     "android-app/native-models/x2.bin": "548a36f9c3f4ab8da56cd3b13badf23968bee207b396dad14d04b830e5f2ab2d",
     "android-app/native-models/x2.param": "b88ff4f00ebf019a7fdac17fdd45a7fd3665d37509efc5baf2e4da2e24420a04"
-  }
+  },
+  "sources": [
+    {
+      "id": "realcugan",
+      "upstream": "https://github.com/bilibili/Real-CUGAN",
+      "release": "https://github.com/bilibili/Real-CUGAN/releases",
+      "note": "Real-CUGAN 官方模型仓库发布的 ONNX 与 ncnn 参数/权重（含 Android 预编译包）",
+      "files": [
+        "_appsrc/tools/upscale/models/RealCUGAN/realcugan_2x_nodenoise.onnx",
+        "android-app/app/src/main/assets/models/upscale/up2x-no-denoise.bin",
+        "android-app/app/src/main/assets/models/upscale/up2x-no-denoise.param",
+        "android-app/app/src/main/assets/tools/upscale/models/RealCUGAN/realcugan_2x_nodenoise.onnx",
+        "android-app/native-models/up2x-no-denoise.bin",
+        "android-app/native-models/up2x-no-denoise.param"
+      ]
+    },
+    {
+      "id": "realesrgan",
+      "upstream": "https://github.com/xinntao/Real-ESRGAN",
+      "release": "https://github.com/xinntao/Real-ESRGAN/releases",
+      "note": "Real-ESRGAN 官方仓库发布的 animevideov3_x2_256 模型（ONNX 与 ncnn 参数/权重）",
+      "files": [
+        "_appsrc/tools/upscale/models/RealESRGAN/animevideov3_x2_256.onnx",
+        "android-app/app/src/main/assets/models/upscale/x2.bin",
+        "android-app/app/src/main/assets/models/upscale/x2.param",
+        "android-app/app/src/main/assets/tools/upscale/models/RealESRGAN/animevideov3_x2_256.onnx",
+        "android-app/native-models/x2.bin",
+        "android-app/native-models/x2.param"
+      ]
+    },
+    {
+      "id": "ncnn",
+      "upstream": "https://github.com/Tencent/ncnn",
+      "release": "https://github.com/Tencent/ncnn/releases",
+      "note": "Tencent/ncnn 官方 Android 预编译库及 ncnn 模型转换工程产物",
+      "files": [
+        "android-app/app/src/main/jniLibs/arm64-v8a/libncnn.so",
+        "android-app/app/src/main/jniLibs/arm64-v8a/libncnn_anime.so",
+        "android-app/app/src/main/jniLibs/arm64-v8a/libomp.so",
+        "android-app/app/src/main/jniLibs/arm64-v8a/librealcugan_ncnn.so",
+        "android-app/app/src/main/jniLibs/arm64-v8a/librealsr_ncnn.so"
+      ]
+    }
+  ]
 }

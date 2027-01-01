@@ -76,6 +76,11 @@ public final class Diag {
   private static final String K_REPORT = "auto_report_diag";
   private static final String K_REPORT_TS = "diag_report_ts";
   private static final String K_EXIT_TS = "diag_exit_seen_ts";
+  private static final String K_REPORT_BACKOFF_UNTIL = "diag_report_backoff_until";
+  private static final String K_REPORT_FAIL_STREAK = "diag_report_fail_streak";
+  /* 弱网退避：30s 起、逐次翻倍，上限 30 分钟；成功一次立刻清零 */
+  private static final long REPORT_BACKOFF_BASE_MS = 30 * 1000L;
+  private static final long REPORT_BACKOFF_MAX_MS = 30 * 60 * 1000L;
 
   /* 异常自动上报：ERROR / CRASH 落盘后异步写入云服务数据面（国内腾讯云节点，
      实测单条 0.2~0.4 秒），由仓库的 GitHub Actions 定时拉取并开成公开 Issue。
@@ -705,9 +710,40 @@ public final class Diag {
 
   /* ERROR / CRASH 落盘后调用。每条只报一次，每进程有预算上限；
      网络失败静默返回，不写日志（写日志又会触发上报，成死循环）。 */
+  /* 弱网退避状态：失败次数与下次允许上报时间都落本机 SharedPreferences，
+     进程重启后依然生效，避免断网期间每次冷启动都连着卡 4 秒超时。 */
+  private static boolean inReportBackoff(Context ctx) {
+    try {
+      return System.currentTimeMillis() < ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+          .getLong(K_REPORT_BACKOFF_UNTIL, 0L);
+    } catch (Throwable e) {
+      return false;
+    }
+  }
+
+  private static void noteReportFailure(Context ctx) {
+    try {
+      SharedPreferences p = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
+      int streak = Math.min(6, p.getInt(K_REPORT_FAIL_STREAK, 0) + 1);
+      long delay = Math.min(REPORT_BACKOFF_MAX_MS, REPORT_BACKOFF_BASE_MS << (streak - 1));
+      p.edit().putInt(K_REPORT_FAIL_STREAK, streak)
+          .putLong(K_REPORT_BACKOFF_UNTIL, System.currentTimeMillis() + delay).apply();
+    } catch (Throwable ignore) {
+    }
+  }
+
+  private static void resetReportBackoff(Context ctx) {
+    try {
+      ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
+          .putInt(K_REPORT_FAIL_STREAK, 0)
+          .putLong(K_REPORT_BACKOFF_UNTIL, 0L).apply();
+    } catch (Throwable ignore) {
+    }
+  }
+
   private static void reportAsync(Context ctx, String level, String tag, String msg, String ts) {
     if (ctx == null || msg == null || msg.isEmpty()) return;
-    if (!autoReport(ctx)) return;
+    if (!autoReport(ctx) || inReportBackoff(ctx)) return;
     String sig = level + "|" + tag + "|" + msg;
     if (!REPORTED.add(sig)) return;
     if (REPORT_BUDGET.decrementAndGet() < 0) return;
@@ -724,7 +760,7 @@ public final class Diag {
      versionCode，导致已修复的问题在升级后被误判为「新版本复现」而顶开
      （#6、#30 就是这么来的）。断网时第一条就会失败，直接停手，不等超时。 */
   private static void flushPending(Context ctx) {
-    if (ctx == null || !autoReport(ctx)) return;
+    if (ctx == null || !autoReport(ctx) || inReportBackoff(ctx)) return;
     if (REPORT_KEY == null || REPORT_KEY.isEmpty()) return;
     String raw = readRaw(ctx);
     if (raw.isEmpty()) return;
@@ -752,6 +788,7 @@ public final class Diag {
     }
     int from = Math.max(0, pending.size() - REPORT_MAX_PER_RUN);
     for (int i = from; i < pending.size(); i++) {
+      if (inReportBackoff(ctx)) break;
       String[] it = pending.get(i);
       if (!postReport(ctx, it[1], it[2], it[3], it[0])) break;
       markReported(ctx, it[0]);
@@ -804,8 +841,14 @@ public final class Diag {
         os.write(bytes);
       }
       int code = conn.getResponseCode();
-      return code >= 200 && code < 300;
+      if (code >= 200 && code < 300) {
+        resetReportBackoff(ctx);
+        return true;
+      }
+      noteReportFailure(ctx);
+      return false;
     } catch (Throwable ignore) {
+      noteReportFailure(ctx);
       return false;
     } finally {
       if (conn != null) {

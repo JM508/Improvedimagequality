@@ -85,6 +85,42 @@
     pickSeq: 0         // 选图序号：连续选图时，先解码完的旧图不能覆盖后选的
   };
 
+  /* 任务元信息镜像：只存宽高/模型，不存图片本体。
+     页面被系统回收重建、但原生 ncnn 子进程还在跑时，靠这份元信息恢复
+     输出尺寸与模型，接住后台进度和结果，而不是把算完的图丢掉。 */
+  var TASK_KEY = "wow.upscale.task";
+  function saveTaskMeta() {
+    try {
+      localStorage.setItem(TASK_KEY, JSON.stringify({
+        w: state.inW, h: state.inH, name: state.name, model: pickModel(), ts: Date.now()
+      }));
+    } catch (e) {}
+  }
+  function clearTaskMeta() {
+    try { localStorage.removeItem(TASK_KEY); } catch (e) {}
+  }
+  function restoreTaskMeta() {
+    try {
+      var m = JSON.parse(localStorage.getItem(TASK_KEY) || "null");
+      if (!m || !(m.w > 0) || !(m.h > 0)) return null;
+      /* 超过 2 天的旧记录不算可恢复任务 */
+      if (m.ts && Date.now() - m.ts > 2 * 86400 * 1000) { clearTaskMeta(); return null; }
+      state.inW = m.w; state.inH = m.h;
+      if (m.name) state.name = m.name;
+      if (m.model && typeof m.model === "string") {
+        /* 模型来自本机 localStorage，不能拼进 CSS 选择器字符串，
+           否则被污染的引号会造出任意选择器或抛异常；逐个比对 value 更稳 */
+        var radios = root.querySelectorAll('input[name="tol-model"]');
+        for (var ri = 0; ri < radios.length; ri++) {
+          if (radios[ri].value === m.model) { radios[ri].checked = true; break; }
+        }
+        syncModelUI();
+      }
+      updateDims();
+      return m;
+    } catch (e) { return null; }
+  }
+
   function say(text) { if (statusEl) statusEl.textContent = text; }
   function tip(text) {
     if (!tipEl) return;
@@ -209,8 +245,100 @@
     if (state.timer) { clearInterval(state.timer); state.timer = 0; }
     state.progress = 0;
   }
-  /* 离开页面时把计时器和常亮一起收掉，免得后台还挂着 */
-  window.addEventListener("pagehide", function () { stopTimer(); busy(false); });
+  /* 推理失败的具体提示：原生错误串是给诊断看的（ncnn exit=... | ...），
+     这里按原因给可读说明和下一步操作，原始串只进 console 供排查。 */
+  function friendlyInferError(raw) {
+    var s = String(raw || "未知错误");
+    var low = s.toLowerCase();
+    var I = window.__wowI18n;
+    if (/cancelled/.test(low)) return s;
+    if (/oom|out of memory|内存不足|内存分配|failed to allocate|bad_alloc/.test(low))
+      return I ? I.t("infer_err_oom") : "内存不足：请把分块大小调小、关闭 GPU 或换更小的图片后重试";
+    if (/timeout|超时/.test(low))
+      return I ? I.t("infer_err_timeout") : "推理超时：请稍后重试，或调小分块减少单次占用";
+    if (/vulkan|gpu|segfault|segmentation|exit=-11|signal 11|sigsegv/.test(low))
+      return I ? I.t("infer_err_gpu") : "显卡加速异常：可在「性能与内存保护」关闭 GPU 后重试";
+    if (/\bbusy\b/.test(low))
+      return I ? I.t("infer_err_busy") : "上一轮推理还没结束，请稍候再试";
+    if (/bad_args|missing|native result|http \d+|读取输入图片|编码输入图片/.test(low))
+      return I ? I.t("infer_err_io") : "图片读取或结果传输失败：请重新选图后重试";
+    return I ? I.t("infer_err_generic", { msg: s.slice(0, 120) })
+             : "推理失败：" + s.slice(0, 120) + "（可调小分块或关闭 GPU 后重试）";
+  }
+
+  /* 页面重建/返回前台时接住仍在跑的原生推理：
+     原生子进程不随 WebView 销毁，进度会 push 到新页面；
+     恢复宽高与模型、挂回回调，算完照常绘制，不白算一轮。 */
+  function recoverNcnnDone() {
+    stopTimer(); busy(false); notify(-1);
+    setCancelVisible(false);
+    var r = null;
+    try { r = JSON.parse(window.WowNative.ncnnResult()); } catch (e) {}
+    if (!r || !r.ok) {
+      var em = (r && r.error) || "native fail";
+      say(em === "cancelled"
+        ? (window.__wowI18n ? window.__wowI18n.t("cancelled") : "已取消")
+        : friendlyInferError(em));
+      progress(0, false);
+      state.busy = false; state.cancelled = false; setRunning(false);
+      clearTaskMeta();
+      return;
+    }
+    var src = r.url || r.data;
+    if (!src) { say(friendlyInferError("native result missing")); return; }
+    fetch(src).then(function (res) {
+      if (!res.ok) throw new Error("native result " + res.status);
+      return res.blob();
+    }).then(function (b) { return createImageBitmap(b); }).then(function (bmp) {
+      var f = FACTOR[pickModel()] || 2;
+      var cw = Math.max(1, Math.round(state.inW * f));
+      var ch = Math.max(1, Math.round(state.inH * f));
+      draw(bmp, cw, ch);
+      if (dimsEl) dimsEl.textContent = state.inW + " × " + state.inH + " → " + cw + " × " + ch
+        + (window.__wowI18n ? window.__wowI18n.t("t_times", { n: f }) : " (" + f + "x)");
+      progress(100, true);
+      state.busy = false; state.cancelled = false;
+      setRunning(false); setCancelVisible(false); clearTaskMeta();
+      setTimeout(function () { if (!state.busy) progress(0, false); }, 700);
+      try { bmp.close(); } catch (e) {}
+    }).catch(function (err) {
+      console.warn("recover result:", err);
+      say(friendlyInferError(err && err.message));
+      progress(0, false);
+      state.busy = false; state.cancelled = false; setRunning(false); clearTaskMeta();
+    });
+  }
+
+  window.addEventListener("pagehide", function () {
+    stopTimer();
+    /* 原生还在算时不要误清 busy，回来靠 pageshow 接住进度与结果 */
+    var st = null;
+    try { st = JSON.parse(window.WowNative.ncnnStatus()); } catch (e) {}
+    if (!st || (!st.running && !st.busy)) busy(false);
+  });
+
+  window.addEventListener("pageshow", function () {
+    var st = null;
+    try { st = JSON.parse(window.WowNative.ncnnStatus()); } catch (e) {}
+    if (!st) return;
+    if (st.running || st.busy) {
+      if (!state.inW || !state.inH) restoreTaskMeta();
+      state.busy = true; state.cancelled = false;
+      setRunning(true); setCancelVisible(true); progressMode(true);
+      window.__wowNcnnProgress = function (pct) {
+        var p = Math.max(0, Math.min(100, Math.round(pct || 0)));
+        state.progress = p; progress(p, true); say("");
+      };
+      window.__wowNcnnDone = recoverNcnnDone;
+      /* 原生已算完但完成回调在页面切换时丢了：主动取一次结果 */
+      if (st.resultReady && !st.running) recoverNcnnDone();
+    } else if (state.busy) {
+      state.busy = false; state.cancelled = false;
+      setRunning(false); setCancelVisible(false); progress(0, false);
+      say(window.__wowI18n ? window.__wowI18n.t("infer_recovered") : "上次任务已中断，请重新选择图片");
+      clearTaskMeta();
+    }
+  });
 
   /* 通知栏进度（安卓版，设置里可关）：节流到最多 1 秒一次，
      百分比为 -1 时表示「收掉通知」。没有原生接口的环境直接忽略。 */
@@ -470,6 +598,23 @@
     });
   }
 
+  /* 大图内存保护判定：长边或总像素任一超限即拦下询问，并给出输出缓冲估算。 */
+  function memGuardMessage(bmp, p) {
+    if (!p || !p.memGuard) return null;
+    var limit = p.memLimit || 3000;
+    var maxSide = Math.max(bmp.width, bmp.height);
+    var pixels = bmp.width * bmp.height;
+    if (maxSide <= limit && pixels <= limit * limit) return null;
+    var f = FACTOR[pickModel()] || 2;
+    var outMB = Math.round(bmp.width * f * bmp.height * f * 4 / 1048576);
+    var vars = { w: bmp.width, h: bmp.height, side: maxSide,
+                 mp: (pixels / 1e6).toFixed(1), limit: limit, mb: outMB };
+    return window.__wowI18n ? window.__wowI18n.t("t_mem_warn", vars)
+      : "图片 " + bmp.width + " × " + bmp.height + "（长边 " + maxSide
+        + "，" + vars.mp + " 百万像素），超过内存保护阈值 " + limit
+        + "；2× 输出约需 " + outMB + " MB 像素缓冲，继续可能导致闪退。仍要处理吗？";
+  }
+
   /* ── 选图 ─────────────────────────────────────────────── */
   function accept(file) {
     if (!file || state.busy) return;
@@ -502,23 +647,25 @@
     createImageBitmap(file).then(function (bmp) {
       /* 期间又选了一张：这张是旧的，直接还回去，别覆盖新的预览与尺寸 */
       if (seq !== state.pickSeq) { try { bmp.close(); } catch (e) {} return; }
-      /* 超大图内存保护：长边超过阈值时先问一句，避免直接 OOM 崩溃 */
+      /* 超大图内存保护：长边或总像素任一超过阈值就先问一句。
+         设置页写的是「长边或总像素超过时提示」，以前只判长边；
+         同时把 2× 输出像素缓冲估算给用户，便于决定是否调小分块。 */
       var p = perfCfg();
-      var maxSide = Math.max(bmp.width, bmp.height);
-      if (p && p.memGuard && maxSide > p.memLimit) {
-        var msg = "图片长边 " + maxSide + " 像素，超过内存保护阈值 " + p.memLimit
-          + "，继续可能导致应用闪退。仍要处理吗？";
+      var overMsg = memGuardMessage(bmp, p);
+      if (overMsg) {
         var ok = true;
-        try { ok = window.confirm(msg); } catch (e) { ok = false; }
+        try { ok = window.confirm(overMsg); } catch (e) { ok = false; }
         if (!ok) {
           try { bmp.close(); } catch (e) {}
-          say("已跳过这张超大图，可在「性能与内存保护」里调整阈值");
+          say(window.__wowI18n ? window.__wowI18n.t("t_mem_skip")
+            : "已跳过这张超大图，可在「性能与内存保护」里调低阈值或调小分块");
           return;
         }
       }
       state.bitmap = bmp;
       state.inW = bmp.width;
       state.inH = bmp.height;
+      saveTaskMeta();
       showPreview(file);
       /* 选好图就开始后台下运行环境与模型：等读说明、调模型的时间一并下完，
          点「开始提升画质」时就不用再干等十几 MB。失败无妨，run() 里还会再要一次。
@@ -614,6 +761,7 @@
   function runNative() {
     var model = pickModel();
     var f = FACTOR[model];
+    saveTaskMeta();
     state.busy = true;
     state.cancelled = false;
     setRunning(true);
@@ -723,6 +871,7 @@
               : " (" + f + "x)");
         }
         progress(100, true);
+        clearTaskMeta();
         state.busy = false;
         state.cancelled = false;
         setCancelVisible(false);
@@ -740,7 +889,9 @@
         if (err && err.cancelled) {
           say(window.__wowI18n ? window.__wowI18n.t("cancelled") : "已取消");
         } else {
-          say("失败了：" + ((err && err.message) || String(err)));
+          console.warn("upscale infer error:", err);
+          say(friendlyInferError(err && err.message));
+          clearTaskMeta();
         }
         progress(0, false);
         state.busy = false;
@@ -764,6 +915,7 @@
       return;
     }
     var model = pickModel();
+    saveTaskMeta();
     state.busy = true;
     state.cancelled = false;
     setRunning(true);
@@ -861,6 +1013,7 @@
           dimsEl.textContent = from + " → " + cw + " × " + ch + "（" + f + " 倍）";
         }
         progress(100, true);
+        clearTaskMeta();
         /* 完成后的话术由 draw() 的打包回调负责（「正在打包图片…」→「完成，可以保存了」），
            这里不再写，否则会把「正在打包」覆盖成「完成」，点下去还是空链接。 */
         state.busy = false;
@@ -884,7 +1037,9 @@
         if (err && err.cancelled) {
           say(window.__wowI18n ? window.__wowI18n.t("cancelled") : "已取消");
         } else {
-          say("失败了：" + ((err && err.message) || String(err)));
+          console.warn("upscale infer error:", err);
+          say(friendlyInferError(err && err.message));
+          clearTaskMeta();
         }
         progress(0, false);
         state.busy = false;

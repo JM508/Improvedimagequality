@@ -1,0 +1,6 @@
+{
+  "note": "更新清单与 docs/asset-hashes.json 的验签公钥（SPKI DER base64）。客户端内置同一份公钥；私钥只在本机，绝不入库。线上清单尚未附带 .sig 时客户端保持兼容，附带后该源验签不通过即拒收；app 安装另有官方签名证书固定兜底。",
+  "algorithm": "RSA-3072 / SHA256withRSA",
+  "spkiBase64": "MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA0IRKzUxQEFiu2T5Q/f3NicgA+UzTv/r3cvyhtk1GT7Erkp9KwoiMu2PthB9ZIeKSz3ZCJ0MBSq6+iXm5IBuJMmtQwFOVdz9pMGQNt/lan7A54gTg6jvooO6ClO/Oje5FzIkiGG1bhmvVTFP42+9cqzgmyJ4XZVqylTK/TNaHbq6HLLXEDGWCuLyXdqa9gD+fzoE1rtaSfEFLF1pK+bO+1/vrYstzV4YuFPdPRMeuEylyJYVDaGyTuZTmDYr80mFXeg+8E6FhxxJp3SQmaAhsJ9nR8I0z3BIcAg+wx8pwAtOWQk5ZsdVnUNNYALVLiHN/uVw6bgmucvS/aEnRMMDmAsNDqahs+o60mp3BE9Br1vsiTfHpq+j8vbwBkePY+8v5+lM5q/8fFUmR4u6QAaAxvo5BhTaqm1q/suau4/SKU4UY9mNqH+pDhZhNDaR59pOShZ4yZNMXzARmrmTXFRSli2LM3mB63vMoWbkJOBSdycQMCy3azqWE5CkwN1n00Df3AgMBAAE=",
+  "spkiSha256": "1595055c12d1baa3154cd25a1cac0a3c954e5ca65b95f4530aa30765014d1c06"
+}
