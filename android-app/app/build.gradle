@@ -28,8 +28,8 @@ android {
     applicationId "com.wow.upscale"
     minSdk 26
     targetSdk 34
-    versionCode 50
-    versionName "2.65"
+    versionCode 51
+    versionName "2.7"
     buildConfigField "String", "DIAG_KEY", "\"${esc(diagKey)}\""
     buildConfigField "String", "SHARE_CODE", "\"${esc(shareCode)}\""
   }
