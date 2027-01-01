@@ -802,6 +802,9 @@ public class MainActivity extends Activity {
        Android 10+ 禁止执行 data 目录文件，所以可执行文件必须走 jniLibs
        （useLegacyPackaging true）解包到 nativeLibraryDir，那边不受限。 */
 
+    /* 单轮子进程最长等 10 分钟：异常模型或驱动卡死时不再无限挂起，
+       超时强杀后照旧走 CPU 降级，正常推理完全触不到这个上限。 */
+    private static final long NCNN_TIMEOUT_MS = 10 * 60 * 1000L;
     private volatile boolean ncnnBusy = false;
     private volatile boolean ncnnCancelled = false;
     private volatile Process ncnnProc = null;
@@ -995,6 +998,7 @@ public class MainActivity extends Activity {
           total = tw * th * (realsr ? passes : passes * 5);
         }
         int exit = -1;
+        boolean timedOut = false;
         File curIn = inFile;
         int tiles = 0;
         /* 非 progress 行存进错误缓冲，失败时能拿到真实报错 */
@@ -1084,7 +1088,22 @@ public class MainActivity extends Activity {
                 ncnnPush("window.__wowNcnnProgress&&window.__wowNcnnProgress(" + pct + ")");
               }
             }
-            exit = proc.waitFor();
+            try {
+              if (!proc.waitFor(NCNN_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+                timedOut = true;
+                proc.destroyForcibly();
+                proc.waitFor(2000, TimeUnit.MILLISECONDS);
+              }
+            } catch (InterruptedException ie) {
+              timedOut = true;
+              proc.destroyForcibly();
+              Thread.currentThread().interrupt();
+            }
+            exit = timedOut ? -1 : proc.exitValue();
+            if (timedOut) {
+              errLines.addLast("timeout");
+              break;
+            }
             if (exit != 0) break;
             curIn = stepOut;
           }
@@ -1236,11 +1255,18 @@ public class MainActivity extends Activity {
       File dir = histDir();
       File[] fs = dir.listFiles();
       if (fs == null) return;
+      File base;
+      try { base = dir.getCanonicalFile(); } catch (IOException e) { return; }
       String a = id + ".";
       String b = id + "-t.";
       for (File f : fs) {
         String n = f.getName();
-        if (n.startsWith(a) || n.startsWith(b)) f.delete();
+        if (!n.startsWith(a) && !n.startsWith(b)) continue;
+        /* 软链指向目录外时跳过，避免删到历史目录以外的文件 */
+        try {
+          if (!base.equals(f.getCanonicalFile().getParentFile())) continue;
+        } catch (IOException e) { continue; }
+        f.delete();
       }
     }
 
@@ -1446,7 +1472,8 @@ public class MainActivity extends Activity {
           if ("upscaled.png".equals(ext)) ext = "png";
           String mime = o.optString("mime", "image/png");
           if (!"image/png".equals(mime) && !"image/webp".equals(mime)) mime = "image/png";
-          File f = new File(histDir(), hid + "." + ext);
+          File f = safeHistFile(histDir(), hid + "." + ext);
+          if (f == null) return "";
           /* 64 MB 上限：再大的图转 Base64 字符串会顶爆 Java 堆（UTF-16 下
              每字节约 2.67 字符），与其必 OOM，不如让页面走「历史项缺失」提示 */
           if (!f.exists() || f.length() <= 0 || f.length() > 64L * 1024 * 1024) return "";
@@ -3201,6 +3228,20 @@ public class MainActivity extends Activity {
     n = n.replace("..", "").replace('\0', ' ').trim();
     if (n.isEmpty() || ".".equals(n)) return "upscaled.png";
     return n;
+  }
+
+  /* 历史文件真实路径必须直接落在历史目录内：canonical 解析掉 .. 与软链后，
+     父目录必须正好等于目录本身。只清洗文件名挡不住目录里的软链。 */
+  private static File safeHistFile(File dir, String name) {
+    if (dir == null || name == null || name.isEmpty()) return null;
+    try {
+      File base = dir.getCanonicalFile();
+      File f = new File(base, name).getCanonicalFile();
+      if (!base.equals(f.getParentFile())) return null;
+      return f;
+    } catch (IOException e) {
+      return null;
+    }
   }
 
   private String save(String dataUrl, String name, boolean[] okOut) {

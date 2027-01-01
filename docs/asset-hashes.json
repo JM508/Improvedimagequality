@@ -1,0 +1,22 @@
+{
+  "note": "模型与原生库 SHA-256 快照，CI 门禁逐项校验；替换上游文件或升级版本时须同步更新本清单与 许可证/THIRD-PARTY.md。",
+  "files": {
+    "_appsrc/tools/upscale/models/RealCUGAN/realcugan_2x_nodenoise.onnx": "c24ad3f29209862b284aaf39a9a3d16e4effc3dfd4a0b56e7bc9d4a89cdeb945",
+    "_appsrc/tools/upscale/models/RealESRGAN/animevideov3_x2_256.onnx": "139f166bd2b955c7d4cd31ca2616eb97dacc4365c1c315d880735ce72a0663d9",
+    "android-app/app/src/main/assets/models/upscale/up2x-no-denoise.bin": "d99abb3266d08b04aadd6008b8855eee06b78055f202c7b93fbf34ab8365cbc9",
+    "android-app/app/src/main/assets/models/upscale/up2x-no-denoise.param": "0ce323af8f840a68f7d43df195cb413184583f8ee3c43a3c1fdcb1c7b7f56821",
+    "android-app/app/src/main/assets/models/upscale/x2.bin": "548a36f9c3f4ab8da56cd3b13badf23968bee207b396dad14d04b830e5f2ab2d",
+    "android-app/app/src/main/assets/models/upscale/x2.param": "b88ff4f00ebf019a7fdac17fdd45a7fd3665d37509efc5baf2e4da2e24420a04",
+    "android-app/app/src/main/assets/tools/upscale/models/RealCUGAN/realcugan_2x_nodenoise.onnx": "c24ad3f29209862b284aaf39a9a3d16e4effc3dfd4a0b56e7bc9d4a89cdeb945",
+    "android-app/app/src/main/assets/tools/upscale/models/RealESRGAN/animevideov3_x2_256.onnx": "139f166bd2b955c7d4cd31ca2616eb97dacc4365c1c315d880735ce72a0663d9",
+    "android-app/app/src/main/jniLibs/arm64-v8a/libncnn.so": "dc39f2079e924c669f26f53110ecee35bd92e08e7dc215f707368c2429d7ecd9",
+    "android-app/app/src/main/jniLibs/arm64-v8a/libncnn_anime.so": "24eba3156c356f3037a44f678d2a8b90a1d5624a84a1139920282ca99fc88124",
+    "android-app/app/src/main/jniLibs/arm64-v8a/libomp.so": "b649954fa7f860dca64afd6b807600b7c97e528a60089563e974c79af2e6b11a",
+    "android-app/app/src/main/jniLibs/arm64-v8a/librealcugan_ncnn.so": "542866842dbc13da89336af5846d50e4582f688bcf985881dd43e038c9079be5",
+    "android-app/app/src/main/jniLibs/arm64-v8a/librealsr_ncnn.so": "65e70927c77bb8a29e2e0a7821f19f9579556ffd39e21ca86eeed76a6decc118",
+    "android-app/native-models/up2x-no-denoise.bin": "d99abb3266d08b04aadd6008b8855eee06b78055f202c7b93fbf34ab8365cbc9",
+    "android-app/native-models/up2x-no-denoise.param": "0ce323af8f840a68f7d43df195cb413184583f8ee3c43a3c1fdcb1c7b7f56821",
+    "android-app/native-models/x2.bin": "548a36f9c3f4ab8da56cd3b13badf23968bee207b396dad14d04b830e5f2ab2d",
+    "android-app/native-models/x2.param": "b88ff4f00ebf019a7fdac17fdd45a7fd3665d37509efc5baf2e4da2e24420a04"
+  }
+}

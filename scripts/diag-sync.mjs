@@ -256,7 +256,8 @@ async function main() {
         skipped++;
         continue;
       }
-      const title = `[应用异常] ${safeAtom(row.level, 12)} · ${safeAtom(row.tag, 32)} · ${safeCell(row.msg, 48).replace(/<!--|-->/g, "")}`;
+      const titleMsg = safeFence(safeCell(row.msg, 48)).replace(/[`~<>#]/g, "");
+      const title = `[应用异常] ${safeAtom(row.level, 12)} · ${safeAtom(row.tag, 32)} · ${titleMsg}`;
       const r = await gh("POST", `/repos/${REPO}/issues`, {
         title,
         body: buildBody(row, sig),

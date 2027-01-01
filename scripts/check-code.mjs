@@ -3,6 +3,7 @@
    无第三方依赖，Node 20+ 直接运行：node scripts/check-code.mjs */
 import fs from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { pathToFileURL, fileURLToPath } from "node:url";
@@ -408,6 +409,40 @@ ok("重开+评论成功标已同步", marked(calls));
 calls = mockFetch({ issues: [] });
 await ds.main();
 ok("新建议题成功标已同步", marked(calls));
+
+/* 9. 类别 H：安全加固与构建可复现性 */
+has("H1 历史文件 canonical 路径包含检查", "android-app/app/src/main/java/com/wow/upscale/MainActivity.java",
+  ["private static File safeHistFile(File dir, String name)",
+   "dir.getCanonicalFile()", "base.equals(f.getParentFile())",
+   "base.equals(f.getCanonicalFile().getParentFile())"]);
+ok("H2 桌面与 Android 依赖锁文件齐备（且未被忽略）",
+  fs.existsSync(path.join(ROOT, "desktop/package-lock.json"))
+  && fs.existsSync(path.join(ROOT, "android-app/app/gradle.lockfile"))
+  && !read(".gitignore").includes("\npackage-lock.json"));
+const assetHash = JSON.parse(read("docs/asset-hashes.json"));
+const binTracked = files.filter((f) => /\.(onnx|bin|param|so)$/i.test(f)).sort();
+eq("H3a 哈希清单覆盖全部跟踪模型与原生库",
+  Object.keys(assetHash.files).sort().join("\n"), binTracked.join("\n"));
+for (const [rel, sha] of Object.entries(assetHash.files)) {
+  const digest = createHash("sha256").update(fs.readFileSync(path.join(ROOT, rel))).digest("hex");
+  ok(`H3b 二进制哈希 ${rel}`, digest === sha);
+}
+for (const wf of ["code-check.yml", "diag-issues.yml"]) {
+  const s = read(".github/workflows/" + wf);
+  ok(`H4 ${wf} 第三方 Action 固定完整 SHA`,
+    !/uses:\s*actions\/[^@]+@v\d+/.test(s)
+    && s.includes("actions/checkout@11d5960a326750d5838078e36cf38b85af677262")
+    && s.includes("actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020"));
+}
+has("H5 议题标题二次过滤不可信上报", "scripts/diag-sync.mjs",
+  ["safeFence(safeCell(row.msg, 48))", "replace(/[`~<>#]/g, \"\")"]);
+has("H6 ncnn 子进程超时强杀", "android-app/app/src/main/java/com/wow/upscale/MainActivity.java",
+  ["NCNN_TIMEOUT_MS = 10 * 60 * 1000L", "proc.waitFor(NCNN_TIMEOUT_MS, TimeUnit.MILLISECONDS)",
+   "errLines.addLast(\"timeout\")"]);
+let deskTestOk = true;
+try { execFileSync(process.execPath, ["scripts/test-desktop.mjs"], { cwd: ROOT, stdio: "pipe" }); }
+catch (e) { deskTestOk = false; fails.push("H7 桌面端回归测试: " + String(e.stderr || e).slice(0, 200)); }
+ok("H7 桌面端本地服务与 Electron 配置回归测试", deskTestOk);
 
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(`回归断言: ${pass} 通过, ${fails.length} 失败`);

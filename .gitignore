@@ -19,7 +19,6 @@ node_modules/
 desktop/web/
 desktop/dist/
 desktop/dist-*/
-package-lock.json
 
 # 编辑器与系统
 .idea/

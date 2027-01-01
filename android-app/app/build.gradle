@@ -73,6 +73,11 @@ dependencies {
   implementation 'androidx.webkit:webkit:1.11.0'
 }
 
+/* 固定全部依赖解析结果，保证构建可复现；升级依赖时用 --write-locks 显式更新 */
+dependencyLocking {
+  lockAllConfigurations()
+}
+
 /* 没有签名配置时 release 会静默产出未签名包，装的时候只报「应用未安装」，
    看不出原因。只在实际请求 release 任务时拦下，debug 构建不受影响。 */
 gradle.taskGraph.whenReady { graph ->

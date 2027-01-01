@@ -18,8 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "20"
       - name: 四类回归断言
@@ -29,3 +29,12 @@ jobs:
           node build/appbundle.js
           node android-app/sync-assets.js
           git diff --ignore-cr-at-eol --exit-code -- android-app/app/src/main/assets/
+      - name: 依赖锁定与审计
+        run: |
+          npm ci --prefix desktop --ignore-scripts --dry-run --no-audit --no-fund
+          npm audit --prefix desktop --audit-level=critical
+          # 已知 electron-packager -> extract-zip 的 high 告警需升级大版本才能修，
+          # 不影响客户端，先输出提示不阻断构建，避免在同一提交里盲目改依赖。
+          npm audit --prefix desktop --audit-level=high || true
+      - name: 桌面端回归测试
+        run: node scripts/test-desktop.mjs
