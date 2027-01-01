@@ -25,4 +25,4 @@ Images never leave the phone. Decoding, scaling, inference, and encoding all hap
 
 Logs stay on the device, with tokens, secrets, and share codes replaced before anything is written. If automatic reporting is enabled (default on), only a redacted summary and device info are sent when something goes wrong, to help track down the issue. Turn it off any time under Settings — Version.
 
-The code is open, so you can check it yourself. Project license: [许可证/LICENSE.md](许可证/LICENSE.md). Upstream models and third-party components: [许可证/THIRD-PARTY.md](许可证/THIRD-PARTY.md).
+The code is open, so you can check it yourself. Project license: [LICENSE.md](LICENSE.md). Upstream models and third-party components: [许可证/THIRD-PARTY.md](许可证/THIRD-PARTY.md).
