@@ -138,7 +138,7 @@ const SETTINGS_CSS = `
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 3px; flex: 1 1 0; min-width: 0; min-height: 58px; padding: 4px 0;
   font: inherit; font-size: 11.5px; font-weight: 500;
-  color: #8e8e93;
+  color: var(--secondary, #8e8e93);
   background: transparent; border: 0; border-radius: 12px;
   cursor: pointer; -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
@@ -167,8 +167,9 @@ const SETTINGS_CSS = `
   stroke-linecap: round; stroke-linejoin: round;
   transition: fill 0.16s ease, stroke-width 0.16s ease;
 }
-/* 选中态：图标填成实心黑（时钟保持线框以免糊掉指针） */
-.st-nav-b.is-on { color: #14161a; font-weight: 600; }
+/* 选中态：图标填成实心（时钟保持线框以免糊掉指针）；
+   选中色用主题蓝 --primary（固定蓝，不受动态取色影响），深浅色主题下都为蓝色且清晰 */
+.st-nav-b.is-on { color: var(--primary, #4f8cff); font-weight: 600; }
 .st-nav-b.is-on .nav-ico { fill: currentColor; stroke: currentColor; }
 .st-nav-b[data-nav="hist"] .nav-ico,
 .st-nav-b[data-nav="hist"].is-on .nav-ico { fill: none; stroke-width: 2.1; }
@@ -202,6 +203,21 @@ html[data-nav-style="liquid"] body {
   background-attachment: fixed;
 }
 html[data-theme="dark"][data-nav-style="liquid"] body {
+  background-image:
+    radial-gradient(58% 24% at 16% 100%, rgba(79, 140, 255, 0.28), transparent 72%),
+    radial-gradient(52% 22% at 84% 100%, rgba(168, 120, 255, 0.24), transparent 70%);
+}
+/* 设置/历史层是 fixed 全屏容器，不透明底色会整块盖住 body 的底部柔光；
+   两层同步加同一组光晕，液态玻璃在设置与历史页也有内容可折射，
+   不会退化成「普通悬浮」的样子。 */
+html[data-nav-style="liquid"] .st-layer {
+  background-image:
+    radial-gradient(58% 24% at 16% 100%, rgba(79, 140, 255, 0.30), transparent 72%),
+    radial-gradient(52% 22% at 84% 100%, rgba(168, 120, 255, 0.26), transparent 70%),
+    radial-gradient(46% 20% at 50% 100%, rgba(64, 200, 190, 0.18), transparent 72%);
+  background-attachment: fixed;
+}
+html[data-theme="dark"][data-nav-style="liquid"] .st-layer {
   background-image:
     radial-gradient(58% 24% at 16% 100%, rgba(79, 140, 255, 0.28), transparent 72%),
     radial-gradient(52% 22% at 84% 100%, rgba(168, 120, 255, 0.24), transparent 70%);
@@ -487,7 +503,9 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
 .st-sw.is-on .st-sw-k { transform: translateX(20px); }
 
 .st-toast {
-  position: fixed; left: 50%; bottom: calc(var(--sab, env(safe-area-inset-bottom, 0px)) + 34px);
+  /* 抬高到底部导航上方：三种样式（贴底 63px / 悬浮 80px / 玻璃 76px）
+     都留间距，不再压住导航图标与文字 */
+  position: fixed; left: 50%; bottom: calc(var(--sab, env(safe-area-inset-bottom, 0px)) + 92px);
   z-index: 120; max-width: 78vw;
   margin: 0; padding: 10px 18px;
   font-size: 13px; line-height: 1.4; color: #fff;
@@ -520,12 +538,12 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
   animation: st-pop 0.18s ease-out;
 }
 /* 底部弹出：贴底、顶部圆角、垫安全区，从屏幕下沿滑上来。
-   固定占半屏（50vh），日志少时也到一半；内容放不下时只滚日志区，标题/按钮始终可见。 */
+   固定占 65vh，日志少时也到 65%；内容放不下时只滚日志区，标题/按钮始终可见。 */
 .st-modal.st-sheet .st-dlg {
   max-width: 560px;
   padding: 10px 20px calc(14px + var(--sab, env(safe-area-inset-bottom, 0px)));
   border-radius: 20px 20px 0 0;
-  height: 50vh; max-height: 50vh; overflow-y: auto;
+  height: 65vh; max-height: 65vh; overflow-y: auto;
   display: flex; flex-direction: column;
   box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.24);
   animation: st-up 0.26s cubic-bezier(0.22, 0.8, 0.24, 1);
@@ -2023,6 +2041,17 @@ const SETTINGS_JS = `
   var pageHist = document.getElementById("st-hist");
   var pageDiag = document.getElementById("st-diag");
   var steps = [];
+  var layerDepth = 0;     /* 当前设置/历史层在浏览器历史里压了几格 */
+  var closingLayer = false;
+
+  /* 在设置/历史层里重载（例如切换语言会 location.reload）后，浏览器历史还
+     留着带 wowLayer 的旧层状态，但本页已回到功能主页；清掉标记，免得之后
+     按返回键把旧层又弹出来，看起来像「没点历史自己进历史了」。 */
+  try {
+    if (history.state && history.state.wowLayer) {
+      history.replaceState(null, "", location.href);
+    }
+  } catch (e) {}
 
   var nav = document.getElementById("st-nav");
   var navBtns = nav ? nav.querySelectorAll(".st-nav-b") : [];
@@ -2087,7 +2116,16 @@ const SETTINGS_JS = `
   });
   applyNavStyle(navStyle(), false);
 
-  function showPage(name) {
+  /* 导航栏可见性：主工具页、设置主页、历史页显示；二级页隐藏；
+     历史页进入多选模式时底部是删除操作条（z-index 84），必须收起导航
+     （z-index 85），否则删除按钮被压在导航下面点不到。 */
+  function syncNavHidden() {
+    if (!nav) return;
+    var cur = steps[steps.length - 1];
+    var sub = !layer.hidden && cur !== "main" && cur !== "hist";
+    nav.hidden = sub || (!!picking && !layer.hidden && cur === "hist");
+  }
+  function resetShowPages(name) {
     pageMain.hidden = name !== "main";
     pageTheme.hidden = name !== "theme";
     pageLang.hidden = name !== "lang";
@@ -2096,25 +2134,33 @@ const SETTINGS_JS = `
     pageThanks.hidden = name !== "thanks";
     pageHist.hidden = name !== "hist";
     pageDiag.hidden = name !== "diag";
+  }
+  function showPage(name) {
+    /* 切页统一收起样式下拉：按返回键退出主题页时不走 click，
+       否则下次再进主题页下拉还停在展开状态 */
+    closeNavPop();
+    resetShowPages(name);
     layer.scrollTop = 0;
     markNav(name === "hist" ? "hist" : "set");
-    /* 设置里的二级页（语言、主题与外观等）不显示底部导航栏，
-       主界面、设置主页与历史页保留导航栏 */
-    if (nav) nav.hidden = !layer.hidden && name !== "main" && name !== "hist";
     if (name === "support") supOnShow();
     if (name === "thanks") renderThanks();
     if (name === "lang") renderLang();
     if (name === "hist" && typeof window.__wowHistReload === "function") window.__wowHistReload();
     else if (typeof resetHistPick === "function") resetHistPick();
     if (name === "diag") renderDiag();
+    syncNavHidden();
     render();
   }
-  /* 每压一格页面历史都带上 steps 快照；返回时以快照为准校正 steps，
-     弹窗 / 大图 / 导航栏交错时也不会出现 steps 与浏览器历史栈错位。 */
+  /* 每压一格页面历史都带上 steps 快照与 wowLayer 标记；返回时以快照为准
+     校正 steps，弹窗 / 大图 / 导航栏交错时也不会出现 steps 与浏览器栈错位。 */
   function pushStepsState(name) {
-    try { history.pushState({ wowSettings: name, wowSteps: steps.slice() }, ""); } catch (e) {}
+    try {
+      history.pushState({ wowSettings: name, wowSteps: steps.slice(), wowLayer: 1 }, "");
+      layerDepth++;
+    } catch (e) {}
   }
   function openLayer(target) {
+    if (closingLayer) return;
     var first = target || "main";
     closeNavPop();
     if (layer.hidden) {
@@ -2136,17 +2182,32 @@ const SETTINGS_JS = `
     }
   }
   function closeLayer(fromHistory) {
-    if (layer.hidden) return;
+    if (layer.hidden) { closingLayer = false; return; }
     closeNavPop();
     if (fromHistory) {
+      closingLayer = false;
+      layerDepth = 0;
       layer.hidden = true;
       document.body.style.overflow = "";
       steps = [];
+      /* 收层时把二级页一并复位，避免关层后 DOM 里功能主页与历史页
+         同时处于未隐藏状态（再次进层或回调触发时状态错乱） */
+      resetShowPages("main");
+      if (typeof resetHistPick === "function") resetHistPick();
       markNav("home");
-      if (nav) nav.hidden = false;
+      syncNavHidden();
       return;
     }
-    try { history.back(); } catch (e) { closeLayer(true); }
+    /* 从「功能→历史→设置」等多层进入时，只 back 一格会退回历史页而不是
+       功能主页；按记录的层深度一次退到进入前那格。超时兜底防止 WebView
+       吞掉 go() 时把 closingLayer 永久卡住。 */
+    if (closingLayer) return;
+    if (layerDepth <= 0) { closeLayer(true); return; }
+    closingLayer = true;
+    setTimeout(function () {
+      if (closingLayer) { closingLayer = false; closeLayer(true); }
+    }, 800);
+    try { history.go(-layerDepth); } catch (e) { closingLayer = false; closeLayer(true); }
   }
 
   window.addEventListener("popstate", function (e) {
@@ -2157,7 +2218,7 @@ const SETTINGS_JS = `
       closeCf(false);
       try {
         history.pushState({ wowSettings: steps[steps.length - 1] || "main",
-                            wowSteps: steps.slice() }, "");
+                            wowSteps: steps.slice(), wowLayer: 1 }, "");
       } catch (err) {}
       return;
     }
@@ -2166,8 +2227,15 @@ const SETTINGS_JS = `
     /* 历史大图占一层历史，返回键先收起大图，底下的设置页留在原位 */
     if (viewBox && !viewBox.hidden) { closeView(false); return; }
     if (layer.hidden || !steps.length) return;
-    if (e && e.state && Array.isArray(e.state.wowSteps)) steps = e.state.wowSteps.slice();
-    else steps.pop();
+    if (e && e.state && e.state.wowLayer && Array.isArray(e.state.wowSteps)) {
+      layerDepth = Math.max(0, layerDepth - 1);
+      steps = e.state.wowSteps.slice();
+    } else {
+      /* 退到不带 wowLayer 的条目，就是打开设置/历史层之前的那格，
+         直接收层，不要只 pop 一格把上一条 tab 又显示出来。 */
+      steps = [];
+      layerDepth = 0;
+    }
     var top = steps[steps.length - 1];
     if (top) showPage(top);
     else closeLayer(true);
@@ -2179,6 +2247,7 @@ const SETTINGS_JS = `
      历史直达不走 history.back()/条件 push：弹窗或大图历史层与 steps 偶尔错位时，
      push() 会因 steps 顶端已是 hist 直接返回，表现为「点了没反应」。 */
   function openHistDirect() {
+    if (closingLayer) return;
     closeNavPop();
     if (layer.hidden) { openLayer("hist"); return; }
     if (steps[steps.length - 1] === "hist") { showPage("hist"); return; }
@@ -2209,6 +2278,7 @@ const SETTINGS_JS = `
 
   /* 二级页压一层历史，返回键、返回箭头都走 history.back() */
   function push(name) {
+    if (closingLayer) return;
     if (steps[steps.length - 1] === name) return;
     steps.push(name);
     showPage(name);
@@ -3847,6 +3917,7 @@ const SETTINGS_JS = `
       histDel.disabled = n === 0;
       histDel.textContent = n ? (tr("delete_short") + " (" + n + ")") : tr("delete_short");
     }
+    syncNavHidden();
   }
 
   /* 离开历史页（返回、关设置、跳别的二级页）就把多选状态收掉。

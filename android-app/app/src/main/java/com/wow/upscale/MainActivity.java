@@ -2891,6 +2891,8 @@ public class MainActivity extends Activity {
     for (String p : UPDATE_MANIFEST_GH_PROXIES) sources.add(p);
 
     final long deadline = System.currentTimeMillis() + MANIFEST_TIMEOUT_MS + 1000;
+    /* 签名探测按轮次汇总：sigStat[0] = 未附带签名(404/410)，sigStat[1] = 其他读取失败 */
+    final int[] sigStat = new int[2];
     ExecutorService pool = Executors.newFixedThreadPool(sources.size());
     /* 按「谁先完成」收集，不按提交顺序：按提交顺序逐个 get 的话，
        第一条镜像卡到超时就会把后面早已秒回的 GitHub 结果一起丢掉。 */
@@ -2901,7 +2903,7 @@ public class MainActivity extends Activity {
       completed.submit(new Callable<JSONObject>() {
         @Override
         public JSONObject call() throws Exception {
-          return fetchJsonOnce(u);
+          return fetchJsonOnce(u, sigStat);
         }
       });
       submitted++;
@@ -2911,6 +2913,8 @@ public class MainActivity extends Activity {
     JSONObject best = null;
     int bestCode = -1;
     Exception last = null;
+    int srcFail = 0;
+    Exception firstFail = null;
     for (int i = 0; i < submitted; i++) {
       long wait = deadline - System.currentTimeMillis();
       if (wait <= 0) break;
@@ -2933,10 +2937,23 @@ public class MainActivity extends Activity {
         }
       } catch (Exception e) {
         last = (e.getCause() instanceof Exception) ? (Exception) e.getCause() : e;
-        Diag.warn("Update", "清单源失败: " + e.getMessage(), null);
+        /* 四条线路并发，断网/DNS 抖动时可能同时挂好几条；按轮次汇总一条即可，
+           别把同一轮网络故障刷成一串 WARN 把诊断日志顶满 */
+        srcFail++;
+        if (firstFail == null) firstFail = last;
       }
     }
     pool.shutdownNow();
+    if (sigStat[0] > 0) {
+      Diag.info("Update", "清单未附带签名 " + sigStat[0] + " 条，按兼容模式继续");
+    }
+    if (sigStat[1] > 0) {
+      Diag.warn("Update", "清单签名读取失败 " + sigStat[1] + " 条，按兼容模式继续", null);
+    }
+    if (srcFail > 0) {
+      Diag.warn("Update", "清单源失败 " + srcFail + "/" + submitted + " 条: "
+          + shortReason(firstFail), null);
+    }
 
     if (best != null) {
       Diag.info("Update", "清单取最高版本 " + bestCode);
@@ -2963,6 +2980,25 @@ public class MainActivity extends Activity {
     throw (last != null) ? last : new IOException(L10n.t("err_no_manifest_sources"));
   }
 
+  /* 带状态码的 HTTP 异常：区分「源尚未附带 .sig（404/410）」的兼容路径
+     与真正的网络/服务端故障，避免预期内的兼容分支每轮检查都记 WARN。 */
+  private static final class HttpStatusException extends IOException {
+    final int code;
+
+    HttpStatusException(int code, String msg) {
+      super(msg);
+      this.code = code;
+    }
+  }
+
+  private static String shortReason(Exception e) {
+    if (e == null) return "unknown";
+    String m = e.getMessage();
+    if (m == null || m.trim().isEmpty()) return e.getClass().getSimpleName();
+    m = m.replace('\r', ' ').replace('\n', ' ').trim();
+    return m.length() > 120 ? m.substring(0, 120) : m;
+  }
+
   private static boolean verifyManifestSig(byte[] body, String sigBase64) {
     if (sigBase64 == null || sigBase64.length() < 32 || sigBase64.length() > 4096) return false;
     try {
@@ -2977,7 +3013,7 @@ public class MainActivity extends Activity {
     }
   }
 
-  private JSONObject fetchJsonOnce(String url) throws Exception {
+  private JSONObject fetchJsonOnce(String url, int[] sigStat) throws Exception {
     String v = "v=" + System.currentTimeMillis();
     byte[] body = fetchBytesChecked(new URL(
         url + (url.indexOf('?') >= 0 ? "&" : "?") + v), 0, MANIFEST_TIMEOUT_MS);
@@ -2990,7 +3026,16 @@ public class MainActivity extends Activity {
     try {
       sigBytes = fetchBytesChecked(new URL(sigUrl), 0, 3000);
     } catch (Exception e) {
-      Diag.warn("Update", "清单未附带签名或签名读取失败，按兼容模式继续: " + e.getMessage(), null);
+      /* 线上清单尚未挂 .sig 时 404/410 是预期兼容路径，计 INFO；
+         签名文件确实存在却读不到（403/5xx/网络异常）才计 WARN。
+         按轮次汇总，避免四条线路各刷一条。验签失败仍会拒收该源，
+         安装阶段另有证书固定兜底。 */
+      if (e instanceof HttpStatusException
+          && (((HttpStatusException) e).code == 404 || ((HttpStatusException) e).code == 410)) {
+        if (sigStat != null) sigStat[0]++;
+      } else {
+        if (sigStat != null) sigStat[1]++;
+      }
     }
     if (sigBytes != null && !verifyManifestSig(body, new String(sigBytes, "UTF-8").trim())) {
       throw new IOException(L10n.t("err_manifest_sig"));
@@ -3023,7 +3068,7 @@ public class MainActivity extends Activity {
         if (loc == null) throw new IOException("重定向缺少 Location");
         return fetchBytesChecked(new URL(u, loc), hops + 1, timeoutMs);
       }
-      if (code != 200) throw new IOException(L10n.t("err_http_status", "code", code));
+      if (code != 200) throw new HttpStatusException(code, L10n.t("err_http_status", "code", code));
       in = c.getInputStream();
       ByteArrayOutputStream bo = new ByteArrayOutputStream();
       byte[] buf = new byte[8192];
@@ -3648,7 +3693,9 @@ public class MainActivity extends Activity {
     if (slash >= 0) n = n.substring(slash + 1);
     n = n.replace("..", "").replace('\0', ' ').trim();
     if (n.isEmpty() || ".".equals(n)) return "upscaled.png";
-    return n;
+    /* 文件名来自 JS 桥与用户选图，限长避免超长名让 MediaStore / SAF 建文件失败 */
+    if (n.length() > 128) n = n.substring(0, 128).trim();
+    return n.isEmpty() ? "upscaled.png" : n;
   }
 
   /* 历史文件真实路径必须直接落在历史目录内：canonical 解析掉 .. 与软链后，
@@ -3751,7 +3798,12 @@ public class MainActivity extends Activity {
   }
 
   private String save(String dataUrl, String name, boolean[] okOut) {
-    int comma = dataUrl == null ? -1 : dataUrl.indexOf(',');
+    /* 与 historySave / ncnnStartEx 同档 40 MB 上限：saveDataUrl 也是 JS 桥入口，
+       超大 data URL 会直接占住 Java 堆并在写 MediaStore 时放大内存开销 */
+    if (dataUrl == null || dataUrl.length() > 40 * 1024 * 1024) {
+      return L10n.t(MainActivity.this, "err_img_incomplete");
+    }
+    int comma = dataUrl.indexOf(',');
     if (comma < 0) return L10n.t(MainActivity.this, "err_img_incomplete");
     final String url = dataUrl;
     String head = url.substring(0, comma).toLowerCase(java.util.Locale.ROOT);

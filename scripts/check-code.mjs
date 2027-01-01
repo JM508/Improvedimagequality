@@ -579,8 +579,9 @@ ok("H25 导航栏与外观样式文案十一语齐备",
    "nav_style_float", "nav_style_flat"].every((k) => langs.every((l) => typeof I18N[l][k] === "string" && I18N[l][k]))
   && bundle.includes("tr(NAV_STYLE_TR[s])"));
 ok("H26 二级页收起导航栏、标题左移去返回键、核心功能居中且升级不重放引导",
-  ['if (nav) nav.hidden = !layer.hidden && name !== "main" && name !== "hist";',
-   'if (nav) nav.hidden = false;', '.st-back { display: none; }',
+  ['function syncNavHidden()',
+   'nav.hidden = sub || (!!picking && !layer.hidden && cur === "hist");',
+   '.st-back { display: none; }',
    'margin: 0; text-align: left;', 'justify-content: center;\n  align-items: center;',
    'native("isOnboarded") === true', 'native("setOnboarded", true)',
    'window.WowNative.setOnboarded(false)'].every((n) => bundle.includes(n))
@@ -611,7 +612,7 @@ ok("H29 底部导航栏功能/历史/设置点击图标弹跳（缩零变淡→�
    'navBtns[bi].addEventListener("animationend"'].every((n) => bundle.includes(n)));
 ok("H30 返回栈带 steps 快照防错位、历史大图保存走文件流不拼 Base64",
   ['function pushStepsState(name)', 'wowSteps: steps.slice()',
-   'if (e && e.state && Array.isArray(e.state.wowSteps)) steps = e.state.wowSteps.slice();',
+   'if (e && e.state && e.state.wowLayer && Array.isArray(e.state.wowSteps))',
    'if (steps[steps.length - 1] === "hist") { showPage("hist"); return; }'].every((n) => bundle.includes(n))
   && ['private interface ImageSink', 'private String saveWith(',
       'private String saveToTree(Uri tree, String fileName, String mime, ImageSink sink)',
@@ -679,6 +680,77 @@ ok("H42 诊断日志自动上报开关与实际默认值一致",
   diag.includes('.append(" / 异常自动上报=").append(autoReport(ctx) ? "开" : "关")')
   && !diag.includes('p.getBoolean(K_REPORT, false)')
   && diag.includes('getBoolean(K_REPORT, true)'));
+
+ok("H43 历史多选模式收起底部导航，删除操作条不被导航压住",
+  bundle.includes('nav.hidden = sub || (!!picking && !layer.hidden && cur === "hist");')
+  && bundle.includes('    syncNavHidden();\n  }\n\n  /* 离开历史页')
+  && bundle.includes('    syncNavHidden();\n  }')
+  && bundle.includes('var picking = false;'));
+
+ok("H44 导航选中为蓝色、未选中走主题次要色，深浅色均清晰",
+  bundle.includes('color: var(--secondary, #8e8e93);\n  background: transparent;')
+  && bundle.includes('.st-nav-b.is-on { color: var(--primary, #4f8cff); font-weight: 600; }')
+  && !bundle.includes('.st-nav-b.is-on { color: #14161a;')
+  && !bundle.includes('.st-nav-b.is-on { color: var(--text,'));
+
+ok("H45 关闭设置/历史层按层深度一次退回功能主页，重载残留不串页",
+  bundle.includes('var layerDepth = 0;')
+  && bundle.includes('var closingLayer = false;')
+  && bundle.includes('history.replaceState(null, "", location.href);')
+  && bundle.includes('history.pushState({ wowSettings: name, wowSteps: steps.slice(), wowLayer: 1 }, "");')
+  && bundle.includes('history.go(-layerDepth);')
+  && bundle.includes('if (e && e.state && e.state.wowLayer && Array.isArray(e.state.wowSteps))')
+  && bundle.includes('layerDepth = Math.max(0, layerDepth - 1);')
+  && bundle.includes('      steps = [];\n      layerDepth = 0;')
+  && bundle.includes('wowSteps: steps.slice(), wowLayer: 1 }, "");')
+  && !bundle.includes('try { history.back(); } catch (e) { closeLayer(true); }'));
+
+ok("H46 液态玻璃在设置/历史层同步底部柔光，不会退化为普通悬浮",
+  bundle.includes('html[data-nav-style="liquid"] .st-layer {')
+  && bundle.includes('html[data-theme="dark"][data-nav-style="liquid"] .st-layer {')
+  && bundle.includes('radial-gradient(58% 24% at 16% 100%, rgba(79, 140, 255, 0.30), transparent 72%)')
+  && bundle.includes('background-attachment: fixed;'));
+
+ok("H47 关闭设置/历史层时复位所有二级页 hidden，不留页面状态残留",
+  bundle.includes('function resetShowPages(name) {')
+  && bundle.includes('function showPage(name) {')
+  && bundle.includes('    resetShowPages(name);\n    layer.scrollTop = 0;')
+  && bundle.includes('      resetShowPages("main");\n      if (typeof resetHistPick === "function") resetHistPick();'));
+
+ok("H48 Toast 抬高到三种底部导航样式上方，不遮挡导航图标与文字",
+  bundle.includes('bottom: calc(var(--sab, env(safe-area-inset-bottom, 0px)) + 92px);\n  z-index: 120;')
+  && !bundle.includes('bottom: calc(var(--sab, env(safe-area-inset-bottom, 0px)) + 34px);'));
+
+ok("H49 切页统一收起导航栏样式下拉，返回键退出主题页不残留展开态",
+  bundle.includes('  function showPage(name) {\n    /* 切页统一收起样式下拉')
+  && bundle.includes('    closeNavPop();\n    resetShowPages(name);'));
+
+ok("H50 更新弹窗固定 65vh 高度且日志区伸缩填满",
+  bundle.includes('height: 65vh; max-height: 65vh; overflow-y: auto;')
+  && bundle.includes('.st-modal.st-sheet .st-dlg > .st-dlg-log { flex: 1 1 auto; min-height: 0; }')
+  && !bundle.includes('height: 50vh; max-height: 50vh; overflow-y: auto;'));
+
+ok("H51 saveDataUrl 入口补齐 40MB 长度上限，与历史保存和推理入口一致",
+  java.includes('  private String save(String dataUrl, String name, boolean[] okOut) {\n'
+      + '    /* 与 historySave / ncnnStartEx 同档 40 MB 上限')
+  && java.includes('if (dataUrl == null || dataUrl.length() > 40 * 1024 * 1024) {'));
+
+ok("H52 文件名清洗补 128 字符长度上限",
+  java.includes('if (n.length() > 128) n = n.substring(0, 128).trim();'));
+
+ok("H53 诊断运行参数 extra 统一限长 4096 字符后再脱敏",
+  diag.includes('private static String safeExtra(String extra)')
+  && diag.includes('return s.length() > 4096 ? s.substring(0, 4096) : s;')
+  && diag.includes('String ex = safeExtra(extra);'));
+
+ok("H54 清单 .sig 404/410 降为 INFO，签名与并发源失败按轮次汇总 WARN",
+  java.includes('private static final class HttpStatusException extends IOException')
+  && java.includes('((HttpStatusException) e).code == 404')
+  && java.includes('Diag.info("Update", "清单未附带签名 " + sigStat[0] + " 条，按兼容模式继续");')
+  && java.includes('Diag.warn("Update", "清单签名读取失败 " + sigStat[1] + " 条，按兼容模式继续", null);')
+  && java.includes('Diag.warn("Update", "清单源失败 " + srcFail + "/" + submitted')
+  && !java.includes('Diag.warn("Update", "清单源失败: " + e.getMessage()')
+  && !java.includes('Diag.warn("Update", "清单未附带签名或签名读取失败'));
 
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(`回归断言: ${pass} 通过, ${fails.length} 失败`);

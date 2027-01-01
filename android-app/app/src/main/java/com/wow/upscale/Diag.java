@@ -567,6 +567,14 @@ public final class Diag {
     return sb.toString();
   }
 
+  /* 页面经 JS 桥传来的运行参数只用于诊断报告与反馈，先限长再脱敏，
+     防止异常超长字符串在 redact 的多次全串替换、报告导出或分享时放大内存开销 */
+  private static String safeExtra(String extra) {
+    if (extra == null) return "";
+    String s = extra.trim();
+    return s.length() > 4096 ? s.substring(0, 4096) : s;
+  }
+
   /* 完整报告 = 环境摘要 + 日志正文。extra 是页面传来的性能参数，附在最后。 */
   public static String buildReport(Context ctx, String extra) {
     String header = envHeader(ctx);
@@ -574,8 +582,9 @@ public final class Diag {
     StringBuilder sb = new StringBuilder();
     sb.append(header).append("\n\n");
     sb.append(raw.isEmpty() ? "（当前暂无错误或运行日志记录）" : raw).append('\n');
-    if (extra != null && !extra.trim().isEmpty()) {
-      sb.append("\n[运行参数]\n").append(redact(extra.trim())).append('\n');
+    String ex = safeExtra(extra);
+    if (!ex.isEmpty()) {
+      sb.append("\n[运行参数]\n").append(redact(ex)).append('\n');
     }
     return sb.toString();
   }
@@ -595,7 +604,8 @@ public final class Diag {
     StringBuilder tail = new StringBuilder();
     for (int i = from; i < alerts.size(); i++) tail.append(alerts.get(i)).append('\n');
     String env = envHeader(ctx);
-    if (extra != null && !extra.trim().isEmpty()) env += "\n运行参数: " + redact(extra.trim());
+    String ex = safeExtra(extra);
+    if (!ex.isEmpty()) env += "\n运行参数: " + redact(ex);
 
     String body = "### 问题描述\n"
         + "（请在此简要描述遇到的问题或异常现象）\n\n"
