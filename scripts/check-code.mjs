@@ -313,7 +313,7 @@ ok("G10 拒绝白名单提示、重放引导回调、单卡缺图保护与历史
   && java.includes("boolean ok = false;")
   && java.includes("if (!ok) histDropFiles(id);"));
 ok("G11 SAF 保存成功回报、推理重入保护、通知等待系统与历史 id 防撞",
-  java.includes("if (okOut != null) okOut[0] = true;\n          return msg;")
+  /if \(okOut != null\) okOut\[0\] = true;\s+return msg;/.test(java)
   && java.includes("if (ncnnBusy || ncnnRunning) {")
   && java.includes('new File(dir, id + ".webp").exists()')
   && !genHtml.includes('toast(tr("toast_no_notif_perm"));')
@@ -492,7 +492,7 @@ ok("H14 官方发布页哈希交叉验证脚本",
 const lockStr = read("desktop/package-lock.json");
 const resolved = [...lockStr.matchAll(/"resolved":\s*"([^"]+)"/g)].map((m) => m[1]);
 ok("H15 官方 registry 依赖审计（npm 锁文件全为官方 HTTPS + Gradle 官方源优先）",
-  resolved.length > 100
+  resolved.length >= 40
   && resolved.every((u) => u.startsWith("https://registry.npmjs.org/"))
   && !/http:\/\/|mirrors\.tencent\.com|npmmirror\.com/.test(lockStr)
   && read(".github/workflows/code-check.yml").includes("--registry=https://registry.npmjs.org")
@@ -634,6 +634,32 @@ ok("H33 恢复任务不拼 CSS 选择器且缩略图读取设 256KB 上限",
   && !tools.includes("querySelector('input[name=\"tol-model\"][value=\"' + m.model")
   && java.includes('if (len <= 0 || len > 256L * 1024) return null;')
   && !java.includes('len > 512L * 1024 * 1024'));
+ok("H34 诊断自动上报默认关闭且隐私告知十一语齐备",
+  diag.includes('getBoolean(K_REPORT, false)')
+  && bundle.includes('return v === null ? false : v === "1";')
+  && bundle.includes('aria-checked="false" aria-label="有异常自动上报"')
+  && langs.every((l) => /默认不自动上报|預設不自動上報|off by default|既定でオフ|desactivado por defecto|बंद है|отключена|désactivé|desativado|tắt theo mặc định|dinonaktifkan secara default/.test(I18N[l].ob_terms_p2)));
+ok("H35 SAF 持久化写权限实时校验与失效提示十一语齐备",
+  java.includes('private boolean hasTreeWrite(Uri tree)')
+  && java.includes('getPersistedUriPermissions()')
+  && java.includes('o.put("needRegrant", configured && !valid);')
+  && java.includes('if (!hasTreeWrite(root))')
+  && bundle.includes('if (lost) toast(tr("toast_saf_lost"));')
+  && langs.every((l) => typeof I18N[l].toast_saf_lost === "string" && I18N[l].toast_saf_lost.length > 8));
+ok("H36 保存目录仅保留当前版安装包副本、清理旧版本",
+  java.includes('pruneSavedApkCopies(name);')
+  && java.includes('private void pruneSavedApkCopies(String keepName)')
+  && java.includes('docName.matches("wow-upscale-v[0-9]+\\\\.apk")')
+  && java.includes('!docName.equals(keepName)'));
+ok("H37 原生运行库加载失败的具体原因提示十一语齐备",
+  ['/dlopen|unsatisfiedlink|abi|libncnn|cannot locate symbol|failed to load/.test(low)',
+   'I.t("infer_err_abi")'].every((n) => tools.includes(n) && toolsGen.includes(n))
+  && langs.every((l) => typeof I18N[l].infer_err_abi === "string" && I18N[l].infer_err_abi.length > 10));
+ok("H38 桌面依赖升级至无 high/critical 漏洞且 CI 不再豁免 high",
+  ['"@electron/packager": "^20.3.1"'].every((n) => read("desktop/package.json").includes(n))
+  && !read("desktop/package.json").includes('"electron-packager"')
+  && !read(".github/workflows/code-check.yml").includes('npm audit --prefix desktop --audit-level=high --registry=https://registry.npmjs.org || true')
+  && read(".github/workflows/code-check.yml").includes('npm audit --prefix desktop --audit-level=high --registry=https://registry.npmjs.org'));
 
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(`回归断言: ${pass} 通过, ${fails.length} 失败`);

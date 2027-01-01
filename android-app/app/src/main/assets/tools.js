@@ -256,6 +256,8 @@
       return I ? I.t("infer_err_oom") : "内存不足：请把分块大小调小、关闭 GPU 或换更小的图片后重试";
     if (/timeout|超时/.test(low))
       return I ? I.t("infer_err_timeout") : "推理超时：请稍后重试，或调小分块减少单次占用";
+    if (/dlopen|unsatisfiedlink|abi|libncnn|cannot locate symbol|failed to load/.test(low))
+      return I ? I.t("infer_err_abi") : "当前设备缺少兼容的推理运行库，请换设备或关闭 GPU 后重试";
     if (/vulkan|gpu|segfault|segmentation|exit=-11|signal 11|sigsegv/.test(low))
       return I ? I.t("infer_err_gpu") : "显卡加速异常：可在「性能与内存保护」关闭 GPU 后重试";
     if (/\bbusy\b/.test(low))

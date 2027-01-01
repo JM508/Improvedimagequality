@@ -34,8 +34,8 @@ jobs:
           # 固定走官方 npm registry，避免第三方镜像缓存滞后或投毒
           npm ci --prefix desktop --ignore-scripts --dry-run --no-audit --no-fund --registry=https://registry.npmjs.org
           npm audit --prefix desktop --audit-level=critical --registry=https://registry.npmjs.org
-          # 已知 electron-packager -> extract-zip 的 high 告警需升级大版本才能修，
-          # 不影响客户端，先输出提示不阻断构建，避免在同一提交里盲目改依赖。
-          npm audit --prefix desktop --audit-level=high --registry=https://registry.npmjs.org || true
+          # high 及以上一律阻断；当前仅剩 @electron/packager 构建链路的 moderate 告警，
+          # 打包器不进客户端，不影响产出应用。
+          npm audit --prefix desktop --audit-level=high --registry=https://registry.npmjs.org
       - name: 桌面端回归测试
         run: node scripts/test-desktop.mjs

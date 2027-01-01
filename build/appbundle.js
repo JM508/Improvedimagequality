@@ -1136,7 +1136,7 @@ const ONBOARDING_HTML = `
         </article>
         <article class="ob-card">
           <h3>隐私与数据</h3>
-          <p>图片只在你的设备本地处理，不会上传到任何服务器。诊断日志会脱敏后用于排查问题，可在设置中关闭自动上报。</p>
+          <p>图片只在你的设备本地处理，不会上传到任何服务器。错误诊断默认不自动上报，可在设置中开启；开启后仅发送脱敏摘要（含机型与系统版本）。</p>
         </article>
         <article class="ob-card">
           <h3>开源协议</h3>
@@ -1450,7 +1450,7 @@ const SETTINGS_HTML = (aboutList) => `
             <span class="st-row-s">出现错误或崩溃时自动发送脱敏摘要，帮助定位问题</span>
           </span>
           <button type="button" class="st-sw" id="st-sw-autoreport" role="switch"
-                  aria-checked="true" aria-label="有异常自动上报"><span class="st-sw-k"></span></button>
+                  aria-checked="false" aria-label="有异常自动上报"><span class="st-sw-k"></span></button>
         </div>
       </div>
       <button type="button" class="st-diag-fold" id="st-diag-env-toggle" aria-expanded="false"
@@ -2908,10 +2908,12 @@ const SETTINGS_JS = `
     var d = null;
     try { d = raw ? JSON.parse(raw) : null; } catch (e) { d = null; }
     var custom = !!(d && d.custom);
+    var lost = !!(d && d.needRegrant);
     /* 保存目录名是文件系统真实路径（Download/Wow画质提升），不走多语言翻译；
        自定义目录是用户自己选的名字，保留原生 label。 */
     if (dirS) dirS.textContent = custom ? (d.label || "") : "Download/Wow画质提升";
-    if (dirReset) dirReset.hidden = !custom;
+    if (dirReset) dirReset.hidden = !(custom || lost);
+    if (lost) toast(tr("toast_saf_lost"));
   }
   if (dirRow) {
     dirRow.addEventListener("click", function () {
@@ -3055,7 +3057,7 @@ const SETTINGS_JS = `
     if (list) list.hidden = !diagLogOpen || list.children.length === 0;
   });
 
-  /* 有异常自动上报：默认开。状态存原生 SharedPreferences，
+  /* 有异常自动上报：隐私优先，默认关。状态存原生 SharedPreferences，
      没有原生通道（桌面版）时退到 localStorage。 */
   var REPORT_KEY = "wow.upscale.autoReportDiag";
   var swReport = document.getElementById("st-sw-autoreport");
@@ -3065,8 +3067,8 @@ const SETTINGS_JS = `
     }
     try {
       var v = window.localStorage.getItem(REPORT_KEY);
-      return v === null ? true : v === "1";
-    } catch (e) { return true; }
+      return v === null ? false : v === "1";
+    } catch (e) { return false; }
   }
   function setReport(on) {
     try { window.localStorage.setItem(REPORT_KEY, on ? "1" : "0"); } catch (e) {}

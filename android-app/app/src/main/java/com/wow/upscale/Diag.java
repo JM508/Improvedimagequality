@@ -701,7 +701,8 @@ public final class Diag {
 
   /* 异常自动上报开关。默认开 */
   public static boolean autoReport(Context ctx) {
-    return ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean(K_REPORT, true);
+    /* 隐私优先：诊断自动上报默认关闭，用户可在设置中主动开启 */
+    return ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean(K_REPORT, false);
   }
 
   public static void setAutoReport(Context ctx, boolean on) {

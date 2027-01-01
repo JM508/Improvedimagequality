@@ -1733,9 +1733,11 @@ public class MainActivity extends Activity {
       JSONObject o = new JSONObject();
       try {
         String uri = prefs().getString(K_DIR, "");
-        boolean custom = uri != null && !uri.isEmpty();
-        o.put("custom", custom);
-        o.put("label", custom ? treeLabel(Uri.parse(uri)) : SAVE_LABEL);
+        boolean configured = uri != null && !uri.isEmpty();
+        boolean valid = configured && hasTreeWrite(Uri.parse(uri));
+        o.put("custom", valid);
+        o.put("needRegrant", configured && !valid);
+        o.put("label", valid ? treeLabel(Uri.parse(uri)) : SAVE_LABEL);
       } catch (Exception ignore) {
       }
       return o.toString();
@@ -3462,9 +3464,74 @@ public class MainActivity extends Activity {
     f.delete();
   }
 
+  /* 保存目录里只保留当前这一版安装包副本，清掉本应用之前留下的
+     wow-upscale-v<数字>.apk，避免每次更新都在用户目录里越攒越多。
+     只匹配自家固定前缀，不碰其他文件；任何异常都只记日志，不影响安装。 */
+  private void pruneSavedApkCopies(String keepName) {
+    try {
+      String tree = prefs().getString(K_DIR, "");
+      if (tree != null && !tree.isEmpty() && hasTreeWrite(Uri.parse(tree))) {
+        Uri root = Uri.parse(tree);
+        String id = DocumentsContract.getTreeDocumentId(root);
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(root, id);
+        android.database.Cursor cur = getContentResolver().query(children,
+            new String[] { DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME }, null, null, null);
+        if (cur != null) {
+          try {
+            while (cur.moveToNext()) {
+              String docName = cur.getString(1);
+              if (docName == null || docName.equals(keepName)
+                  || !docName.matches("wow-upscale-v[0-9]+\\.apk")) continue;
+              getContentResolver().delete(
+                  DocumentsContract.buildDocumentUriUsingTree(root, cur.getString(0)), null, null);
+            }
+          } finally { cur.close(); }
+        }
+        return;
+      }
+      if (Build.VERSION.SDK_INT >= 29) {
+        String rel = Environment.DIRECTORY_DOWNLOADS + "/" + SAVE_SUB + "/";
+        String sel = MediaStore.MediaColumns.DISPLAY_NAME + " LIKE 'wow-upscale-v%.apk' AND "
+            + MediaStore.MediaColumns.RELATIVE_PATH + "=?";
+        android.database.Cursor cur = getContentResolver().query(
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+            new String[] { MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME },
+            sel, new String[] { rel }, null);
+        if (cur != null) {
+          try {
+            while (cur.moveToNext()) {
+              String docName = cur.getString(1);
+              if (docName == null || docName.equals(keepName)
+                  || !docName.matches("wow-upscale-v[0-9]+\\.apk")) continue;
+              long did = cur.getLong(0);
+              getContentResolver().delete(
+                  android.content.ContentUris.withAppendedId(
+                      MediaStore.Downloads.EXTERNAL_CONTENT_URI, did), null, null);
+            }
+          } finally { cur.close(); }
+        }
+      } else {
+        File base = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+        if (base != null) {
+          File[] fs = new File(base, SAVE_SUB).listFiles();
+          if (fs != null) for (File f : fs) {
+            String docName = f.getName();
+            if (!docName.equals(keepName) && docName.matches("wow-upscale-v[0-9]+\\.apk")) {
+              f.delete();
+            }
+          }
+        }
+      }
+    } catch (Throwable e) {
+      Diag.warn("Update", "清理旧版安装包副本失败: " + e.getMessage(), null);
+    }
+  }
+
   /* 把校验过的安装包复制到用户选的保存目录：SAF 目录走 DocumentsContract，
      默认目录走 MediaStore / 外部下载目录。失败只记日志，不影响安装。 */
   private void copyApkToSaveDir(File apk, String name) {
+    pruneSavedApkCopies(name);
     InputStream in = null;
     OutputStream os = null;
     Uri created = null;
@@ -3589,6 +3656,21 @@ public class MainActivity extends Activity {
     }
   }
 
+  /* SAF 目录权限可能被用户在系统设置里撤销、或换存储设备后失效：
+     K_DIR 还留着但写权限没了，必须按实际持久化权限判断，不能盲信配置。 */
+  private boolean hasTreeWrite(Uri tree) {
+    if (tree == null) return false;
+    String want = Uri.decode(tree.toString());
+    for (android.content.UriPermission p
+        : getContentResolver().getPersistedUriPermissions()) {
+      if (!p.isWritePermission()) continue;
+      if (p.getUri().equals(tree) || Uri.decode(p.getUri().toString()).equals(want)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private String saveWith(String name, String mime, ImageSink sink, boolean[] okOut) {
     OutputStream os = null;
     Uri created = null;
@@ -3597,17 +3679,23 @@ public class MainActivity extends Activity {
     try {
       String fileName = safeFileName(name);
 
-      /* 指定过目录就走目录：SAF 建文件，同名由系统自动改名 */
+      /* 指定过目录且持久化写权限仍有效才走 SAF；权限已被系统回收时
+         直接退到下载目录，并在诊断里留痕，避免静默失败 */
       String tree = prefs().getString(K_DIR, "");
       if (tree != null && !tree.isEmpty()) {
-        String msg = saveToTree(Uri.parse(tree), fileName, mime, sink);
-        if (msg != null) {
-          /* 自定义目录保存成功也要回报 ok，否则 saveDataUrl 会把成功消息
-             当成 Diag.error 自动上报开公开 Issue */
-          if (okOut != null) okOut[0] = true;
-          return msg;
+        Uri root = Uri.parse(tree);
+        if (!hasTreeWrite(root)) {
+          Diag.warn("Save", "自定义保存目录持久化权限已失效，退回默认目录", null);
+        } else {
+          String msg = saveToTree(root, fileName, mime, sink);
+          if (msg != null) {
+            /* 自定义目录保存成功也要回报 ok，否则 saveDataUrl 会把成功消息
+               当成 Diag.error 自动上报开公开 Issue */
+            if (okOut != null) okOut[0] = true;
+            return msg;
+          }
+          /* 目录失效（被删 / 权限被回收）就退到下载，别白等一场 */
         }
-        /* 目录失效（被删 / 权限被回收）就退到下载，别白等一场 */
       }
 
       if (Build.VERSION.SDK_INT >= 29) {
