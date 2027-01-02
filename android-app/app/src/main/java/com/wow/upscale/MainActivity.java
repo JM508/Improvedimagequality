@@ -885,6 +885,73 @@ public class MainActivity extends Activity {
       return new File(new File(getFilesDir(), "ncnn"), "last-result.png");
     }
 
+    /* 缩采样读少量像素：识别 ncnn 在部分 Vulkan 驱动上 exit=0 却写出的
+       全透明/纯色空图（#39），并判断输入图本身是否本来就是纯色图。 */
+    private static boolean imagePixels(File f, boolean[] uniformOut, boolean[] transparentOut) {
+      uniformOut[0] = false;
+      transparentOut[0] = true;
+      if (f == null || !f.isFile() || f.length() < 64) return false;
+      BitmapFactory.Options b = new BitmapFactory.Options();
+      b.inJustDecodeBounds = true;
+      BitmapFactory.decodeFile(f.getAbsolutePath(), b);
+      if (b.outWidth <= 0 || b.outHeight <= 0) return false;
+      int sample = Math.max(1, Math.max(b.outWidth, b.outHeight) / 96);
+      BitmapFactory.Options s = new BitmapFactory.Options();
+      s.inSampleSize = sample;
+      s.inPreferredConfig = Bitmap.Config.ARGB_8888;
+      Bitmap bm = null;
+      try {
+        bm = BitmapFactory.decodeFile(f.getAbsolutePath(), s);
+        if (bm == null || bm.getWidth() <= 0 || bm.getHeight() <= 0) return false;
+        int w = bm.getWidth(), h = bm.getHeight();
+        int step = Math.max(1, (w * h) / 512);
+        int first = 0;
+        boolean hasFirst = false;
+        uniformOut[0] = true;
+        for (int y = 0; y < h; y += step) {
+          for (int x = 0; x < w; x += step) {
+            int p = bm.getPixel(x, y);
+            int a = (p >>> 24) & 0xff;
+            if (a > 8) transparentOut[0] = false;
+            if (!hasFirst) { first = p; hasFirst = true; }
+            else if ((p ^ first) != 0) uniformOut[0] = false;
+            if (!uniformOut[0] && !transparentOut[0]) return true;
+          }
+        }
+        return hasFirst;
+      } catch (Throwable e) {
+        return false;
+      } finally {
+        if (bm != null) bm.recycle();
+      }
+    }
+
+    /* 结果图必须是可解码、尺寸达标、非空白的 PNG；否则触发 -g -1 CPU 降级，
+       且绝不持久化到 last-result.png，避免下次打开自动恢复出空白图。 */
+    private boolean validResultImage(File out, File input,
+                                     java.util.ArrayDeque<String> errLines,
+                                     int expectW, int expectH) {
+      if (out == null || !out.isFile() || out.length() < 64) return false;
+      for (String line : errLines) {
+        String low = line == null ? "" : line.toLowerCase(java.util.Locale.ROOT);
+        if (low.contains("encode image") && low.contains("failed")) return false;
+      }
+      BitmapFactory.Options b = new BitmapFactory.Options();
+      b.inJustDecodeBounds = true;
+      BitmapFactory.decodeFile(out.getAbsolutePath(), b);
+      if (b.outWidth <= 0 || b.outHeight <= 0) return false;
+      if (expectW > 0 && b.outWidth < expectW) return false;
+      if (expectH > 0 && b.outHeight < expectH) return false;
+      boolean[] outU = new boolean[1], outT = new boolean[1];
+      if (!imagePixels(out, outU, outT) || outT[0]) return false;
+      if (outU[0]) {
+        /* 输出纯色：只有原图本来就是纯色才允许，否则判为驱动写出的空图 */
+        boolean[] inU = new boolean[1], inT = new boolean[1];
+        if (!imagePixels(input, inU, inT) || !inU[0]) return false;
+      }
+      return true;
+    }
+
     /* 把结果图从 cache 原子移入 filesDir（同分区 rename 零拷贝），
        失败时退回限量流复制。超过 150 MB 放弃持久化，避免撑爆内部存储。 */
     private File persistLastResult(File src) {
@@ -938,6 +1005,14 @@ public class MainActivity extends Activity {
         if (!o.optBoolean("ok", false)) { clearLastResult(); return; }
         File f = lastResultFile();
         if (!f.isFile() || f.length() <= 0) { clearLastResult(); return; }
+        /* 旧版本可能把驱动写出的空白图持久化了，恢复前再验一次，
+           避免一打开就自动把空白结果铺到画布上 */
+        boolean[] u = new boolean[1], t = new boolean[1];
+        if (!imagePixels(f, u, t) || t[0]) {
+          Diag.warn("Restore", "上次结果图空白或损坏，已清理", null);
+          clearLastResult();
+          return;
+        }
         o.put("url", HOST + "/__wow_ncnn/result.png?t=" + f.lastModified());
         ncnnLastJson = o.toString();
         ncnnReadyFile = f;
@@ -1303,9 +1378,14 @@ public class MainActivity extends Activity {
             curIn = stepOut;
           }
           if (ncnnCancelled) break;
-          if (exit == 0 && outFile.exists() && outFile.length() > 0) {
+          int expectW = opt.outWidth * (1 << passes);
+          int expectH = opt.outHeight * (1 << passes);
+          if (exit == 0 && validResultImage(outFile, inFile, errLines, expectW, expectH)) {
             usedGpu = gpu;
             break;
+          }
+          if (exit == 0 && attempt == 0) {
+            Diag.warn("Infer", "结果图无效或空白，改用 CPU 重试 " + model + " " + scale + "x", null);
           }
           if (attempt == 0) {
             StringBuilder eb = new StringBuilder("ncnn exit=" + exit);
@@ -1326,7 +1406,8 @@ public class MainActivity extends Activity {
         if (ncnnCancelled) {
           o.put("ok", false);
           o.put("error", "cancelled");
-        } else if (exit == 0 && outFile.exists() && outFile.length() > 0) {
+        } else if (exit == 0 && validResultImage(outFile, inFile, errLines,
+            opt.outWidth * (1 << passes), opt.outHeight * (1 << passes))) {
           /* 只回一个站内 URL（几十字节），PNG 本体由 shouldInterceptRequest
              流式读文件。不把整张图读进 byte[]/Base64/JSON 字符串，避免 OOM。 */
           if (usedGpu < 0) {
@@ -1336,7 +1417,10 @@ public class MainActivity extends Activity {
           o.put("ok", true);
           o.put("url", HOST + "/__wow_ncnn/result.png?t=" + System.currentTimeMillis());
         } else {
-          StringBuilder eb = new StringBuilder("ncnn exit=" + exit);
+          if (outFile != null && outFile.exists()) outFile.delete();
+          StringBuilder eb = new StringBuilder(exit == 0
+              ? "blank output (GPU/CPU 均未产出有效图片，可在设置中关闭 GPU 重试)"
+              : "ncnn exit=" + exit);
           for (String el : errLines) eb.append(" | ").append(el);
           if (firstErr != null) eb.append(" | GPU 首次失败: ").append(firstErr);
           o.put("ok", false);

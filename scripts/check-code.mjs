@@ -945,6 +945,16 @@ ok("H80 原生推理像素预算、低内存降分块、SAF 回退提示与安�
   && Object.keys(ni18n).every((l) => typeof ni18n[l].toast_dir_fallback === "string"
       && typeof ni18n[l].err_infer_too_large === "string"
       && ni18n[l].err_infer_too_large.includes("{w}")));
+ok("H81 原生结果校验非空白并触发 CPU 降级，恢复时清理旧空白图",
+  java.includes('private static boolean imagePixels(File f, boolean[] uniformOut, boolean[] transparentOut)')
+  && java.includes('private boolean validResultImage(File out, File input,')
+  && java.includes('if (exit == 0 && validResultImage(outFile, inFile, errLines, expectW, expectH))')
+  && java.includes('blank output (GPU/CPU 均未产出有效图片，可在设置中关闭 GPU 重试)')
+  && java.includes('上次结果图空白或损坏，已清理')
+  && tools.includes('if (!bmp || bmp.width < 1 || bmp.height < 1) throw new Error("blank output");')
+  && tools.includes('sigsegv|blank output/')
+  && toolsGen.includes('if (!bmp || bmp.width < 1 || bmp.height < 1) throw new Error("blank output");')
+  && toolsGen.includes('sigsegv|blank output/'));
 
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(`回归断言: ${pass} 通过, ${fails.length} 失败`);

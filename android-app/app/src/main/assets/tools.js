@@ -258,7 +258,7 @@
       return I ? I.t("infer_err_timeout") : "推理超时：请稍后重试，或调小分块减少单次占用";
     if (/dlopen|unsatisfiedlink|abi|libncnn|cannot locate symbol|failed to load/.test(low))
       return I ? I.t("infer_err_abi") : "当前设备缺少兼容的推理运行库，请换设备或关闭 GPU 后重试";
-    if (/vulkan|gpu|segfault|segmentation|exit=-11|signal 11|sigsegv/.test(low))
+    if (/vulkan|gpu|segfault|segmentation|exit=-11|signal 11|sigsegv|blank output/.test(low))
       return I ? I.t("infer_err_gpu") : "显卡加速异常：可在「性能与内存保护」关闭 GPU 后重试";
     if (/\bbusy\b/.test(low))
       return I ? I.t("infer_err_busy") : "上一轮推理还没结束，请稍候再试";
@@ -290,6 +290,7 @@
       if (!res.ok) throw new Error("native result " + res.status);
       return res.blob();
     }).then(function (b) { return createImageBitmap(b); }).then(function (bmp) {
+      if (!bmp || bmp.width < 1 || bmp.height < 1) throw new Error("blank output");
       var f = FACTOR[pickModel()] || 2;
       /* 页面重建后 taskMeta 可能还没恢复，直接用结果图尺寸兜底 */
       var cw = state.inW > 0 ? Math.max(1, Math.round(state.inW * f)) : bmp.width;
