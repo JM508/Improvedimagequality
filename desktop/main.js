@@ -110,7 +110,10 @@ function startServer() {
         const headers = {
           "Content-Type": type,
           "Content-Length": st.size,
-          "Cache-Control": "no-cache"
+          "Cache-Control": "no-cache",
+          "X-Content-Type-Options": "nosniff",
+          "Referrer-Policy": "no-referrer",
+          "X-Frame-Options": "DENY"
         };
         if (type.startsWith("text/html")) {
           /* 页面为单文件内联脚本，除 inline 外与线上 CSP 等价 */

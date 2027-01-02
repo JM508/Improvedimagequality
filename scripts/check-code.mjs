@@ -929,6 +929,23 @@ ok("H78 safeFileName 完整文件系统名称校验：字符白名单、首尾�
   && java.includes('stem.matches("(?i)(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])")')
   && java.includes('private static File safeHistFile(File dir, String name)'));
 
+ok("H79 桌面端安全响应头与诊断扩展脱敏、字段长度上限",
+  desk.includes('"X-Content-Type-Options": "nosniff"')
+  && desk.includes('"Referrer-Policy": "no-referrer"')
+  && desk.includes('"X-Frame-Options": "DENY"')
+  && ["Pattern JWT_KEY", "Pattern AK_KEY", "Pattern PEM_KEY", "Pattern EMAIL",
+      "Pattern PHONE_CN", "private static String clip(String s, int max)",
+      "clip(tag == null ? \"-\" : tag, 64)"]
+    .every((n) => diag.includes(n)));
+ok("H80 原生推理像素预算、低内存降分块、SAF 回退提示与安装完成收尾",
+  java.includes("maxSide > 16384 || pixels > 100_000_000L")
+  && java.includes("mi.availMem < 512L * 1024 * 1024 && tileN > 32")
+  && java.includes("localVersionCode() >= target")
+  && java.includes("toast_dir_fallback")
+  && Object.keys(ni18n).every((l) => typeof ni18n[l].toast_dir_fallback === "string"
+      && typeof ni18n[l].err_infer_too_large === "string"
+      && ni18n[l].err_infer_too_large.includes("{w}")));
+
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(`回归断言: ${pass} 通过, ${fails.length} 失败`);
 if (fails.length) {

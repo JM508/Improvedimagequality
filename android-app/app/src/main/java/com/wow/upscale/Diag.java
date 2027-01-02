@@ -126,6 +126,16 @@ public final class Diag {
   private static final Pattern BEARER = Pattern.compile("(?i)(\\bBearer\\s+)[A-Za-z0-9._\\-+/=:~]{8,}");
   private static final Pattern QUERY_KEY = Pattern.compile("(?i)([?&](?:key|api_key|apikey|token|access_token|sharecode)=)[^&\\s\"']+");
   private static final Pattern JSON_KEY = Pattern.compile("(?i)(\"(?:apiKey|api_key|authorization|x-api-key)\"\\s*:\\s*\")[^\"]+(\")");
+  /* 常见凭据格式：JWT、云访问密钥、私钥片段、邮箱与手机号。
+     自动上报会开成公开 Issue，正则漏掉的敏感串必须尽量挡在客户端 */
+  private static final Pattern JWT_KEY = Pattern.compile(
+      "\\beyJ[A-Za-z0-9_\\-]{8,}\\.[A-Za-z0-9_\\-]{8,}\\.[A-Za-z0-9_\\-]{8,}");
+  private static final Pattern AK_KEY = Pattern.compile("\\b(?:AKIA|ASIA|LTAI)[A-Za-z0-9]{12,}");
+  private static final Pattern PEM_KEY = Pattern.compile(
+      "-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z ]*PRIVATE KEY-----");
+  private static final Pattern EMAIL = Pattern.compile(
+      "(?i)\\b[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}\\b");
+  private static final Pattern PHONE_CN = Pattern.compile("(?<!\\d)1[3-9]\\d{9}(?!\\d)");
   /* 设备绝对路径与用户目录：ERROR/CRASH 自动上报会开成公开 Issue，
      java.io 异常与堆栈常带 /data/user/0/<包名>/... 或外置存储全路径，
      统一压成 <app>/文件名、<sdcard>/文件名，仅保留末级文件名便于定位 */
@@ -462,6 +472,11 @@ public final class Diag {
     out = BEARER.matcher(out).replaceAll("$1***");
     out = QUERY_KEY.matcher(out).replaceAll("$1***");
     out = JSON_KEY.matcher(out).replaceAll("$1***$2");
+    out = JWT_KEY.matcher(out).replaceAll("eyJ***");
+    out = AK_KEY.matcher(out).replaceAll("***");
+    out = PEM_KEY.matcher(out).replaceAll("<private-key>");
+    out = EMAIL.matcher(out).replaceAll("<email>");
+    out = PHONE_CN.matcher(out).replaceAll("<phone>");
     out = replacePaths(out, APP_PATH, "<app>/");
     out = replacePaths(out, SD_PATH, "<sdcard>/");
     out = FILE_URI.matcher(out).replaceAll("file://<redacted>");
@@ -476,6 +491,12 @@ public final class Diag {
     String leaf = cut >= 0 && cut + 1 < s.length() ? s.substring(cut + 1) : s;
     if (leaf.length() > 64) leaf = leaf.substring(0, 64) + "…";
     return prefix + leaf;
+  }
+
+  /* 上报字段长度上限：服务端字段校验不可从仓库证明，客户端先把异常超长串收住 */
+  private static String clip(String s, int max) {
+    if (s == null) return "";
+    return s.length() > max ? s.substring(0, max) : s;
   }
 
   private static String replacePaths(String s, Pattern p, String prefix) {
@@ -889,14 +910,14 @@ public final class Diag {
       o.put("ver", versionName(ctx));
       o.put("vc", versionCode(ctx));
       o.put("level", level);
-      o.put("tag", tag == null ? "-" : tag);
-      o.put("ts", ts == null ? "" : ts);
+      o.put("tag", clip(tag == null ? "-" : tag, 64));
+      o.put("ts", clip(ts == null ? "" : ts, 40));
       String body = redact(msg == null ? "" : msg.trim());
       if (body.length() > 2000) body = body.substring(0, 2000);
       if (body.isEmpty()) return false;
       o.put("msg", body);
-      o.put("model", (Build.MANUFACTURER + " " + Build.MODEL).trim());
-      o.put("os", "Android " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")");
+      o.put("model", clip((Build.MANUFACTURER + " " + Build.MODEL).trim(), 120));
+      o.put("os", clip("Android " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")", 80));
       String cos = colorOsVersion();
       if (!cos.isEmpty()) o.put("cos", cos);
       byte[] bytes = o.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);

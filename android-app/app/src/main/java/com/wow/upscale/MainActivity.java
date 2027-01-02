@@ -1166,8 +1166,27 @@ public class MainActivity extends Activity {
         android.graphics.BitmapFactory.Options opt = new android.graphics.BitmapFactory.Options();
         opt.inJustDecodeBounds = true;
         android.graphics.BitmapFactory.decodeFile(inFile.getAbsolutePath(), opt);
+        /* 原生侧统一输入像素预算：前端已有 20 MB 文件和内存保护询问，这里再挡一道
+           硬上限，避免异常尺寸直接把子进程或 Java 堆打爆 */
+        long maxSide = Math.max(opt.outWidth, opt.outHeight);
+        long pixels = (long) opt.outWidth * opt.outHeight;
+        if (maxSide > 16384 || pixels > 100_000_000L) {
+          throw new IOException(L10n.t(MainActivity.this, "err_infer_too_large",
+              "w", opt.outWidth, "h", opt.outHeight));
+        }
         int total = 0;
         int tileN = ncnnTile > 0 ? ncnnTile : 64;
+        /* 系统可用内存偏紧时只收小本次分块，不改用户设置，降低单次推理峰值 */
+        try {
+          android.app.ActivityManager am =
+              (android.app.ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+          if (am != null) {
+            android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+            am.getMemoryInfo(mi);
+            if (mi.availMem < 512L * 1024 * 1024 && tileN > 32) tileN = 32;
+          }
+        } catch (Throwable ignore) {
+        }
         if (opt.outWidth > 0 && opt.outHeight > 0) {
           int tw = (opt.outWidth + tileN - 1) / tileN;
           int th = (opt.outHeight + tileN - 1) / tileN;
@@ -3993,6 +4012,11 @@ public class MainActivity extends Activity {
       if (tree != null && !tree.isEmpty() && !hasTreeWrite(Uri.parse(tree))) {
         Diag.warn("Update", "安装包保存目录持久化权限已失效，退回默认目录", null);
         tree = "";
+        runOnUiThread(new Runnable() {
+          @Override public void run() {
+            L10n.toast(MainActivity.this, Toast.LENGTH_LONG, "toast_dir_fallback");
+          }
+        });
       }
       if (tree != null && !tree.isEmpty()) {
         Uri root = Uri.parse(tree);
@@ -4155,6 +4179,11 @@ public class MainActivity extends Activity {
         Uri root = Uri.parse(tree);
         if (!hasTreeWrite(root)) {
           Diag.warn("Save", "自定义保存目录持久化权限已失效，退回默认目录", null);
+          runOnUiThread(new Runnable() {
+            @Override public void run() {
+              L10n.toast(MainActivity.this, Toast.LENGTH_LONG, "toast_dir_fallback");
+            }
+          });
         } else {
           String msg = saveToTree(root, fileName, mime, sink);
           if (msg != null) {
@@ -4458,6 +4487,20 @@ public class MainActivity extends Activity {
       if (!pendingInstallNotified) {
         pendingInstallNotified = true;
         emit("error", errOf("install", new IOException(L10n.t(MainActivity.this, "err_unknown_source"))));
+      }
+    }
+    /* 系统安装器返回后检查是否真的装上了：装成功就收尾并清同版本残留；
+       用户取消则保留已下好的包供下次直接复用，不重复下载 */
+    String active = activeInstallPath;
+    if (active != null) {
+      File af = new File(active);
+      int target = af.isFile() ? apkCodeOf(af) : -1;
+      if (target > 0 && localVersionCode() >= target) {
+        Diag.info("Update", "安装完成 versionCode=" + localVersionCode());
+        activeInstallPath = null;
+        activeInstallMs = 0;
+        prefs().edit().remove(K_PENDING_APK).apply();
+        pruneOldApks(true);
       }
     }
   }
