@@ -922,6 +922,13 @@ ok("H77 upscalejs 头部注释模型路径与实际资产一致，源码与资�
     && !read(f).includes('denoise3x.onnx')
     && read(f).includes('__feeds[n.inputNames[__fi]]=new fe("float32",new Float32Array([1]),[])')));
 
+ok("H78 safeFileName 完整文件系统名称校验：字符白名单、首尾点空格与 Windows 保留设备名",
+  java.includes('n.replaceAll("[^\\\\p{L}\\\\p{N}._\\\\- ]", "_")')
+  && java.includes('n.replaceAll("^[. ]+|[. ]+$", "")')
+  && java.includes('n.replaceAll("[. ]+$", "")')
+  && java.includes('stem.matches("(?i)(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])")')
+  && java.includes('private static File safeHistFile(File dir, String name)'));
+
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(`回归断言: ${pass} 通过, ${fails.length} 失败`);
 if (fails.length) {

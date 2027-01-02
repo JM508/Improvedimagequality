@@ -4087,17 +4087,28 @@ public class MainActivity extends Activity {
     }
   }
 
-  /* 文件名只取最后一段并去掉 ..，防止 name 来自 JS 时发生路径遍历 */
+  /* 文件名只取最后一段并做完整文件系统名称校验，防止 name 来自 JS 时发生路径遍历、
+     控制字符注入或 Windows 保留设备名导致 MediaStore / SAF 建文件失败 */
   private static String safeFileName(String name) {
     if (name == null) return "upscaled.png";
     String n = name.trim().replace('\\', '/');
     int slash = n.lastIndexOf('/');
     if (slash >= 0) n = n.substring(slash + 1);
-    n = n.replace("..", "").replace('\0', ' ').trim();
+    n = n.replace("..", "").replace('\0', ' ');
+    /* 仅保留字母、数字、空白与 . _ -；其余字符（控制字符、: * ? " < > | 等）统一替换 */
+    n = n.replaceAll("[^\\p{L}\\p{N}._\\- ]", "_");
+    /* 首尾点与空格在部分文件系统 / SAF 上会被忽略或拒绝 */
+    n = n.replaceAll("^[. ]+|[. ]+$", "");
     if (n.isEmpty() || ".".equals(n)) return "upscaled.png";
     /* 文件名来自 JS 桥与用户选图，限长避免超长名让 MediaStore / SAF 建文件失败 */
     if (n.length() > 128) n = n.substring(0, 128).trim();
-    return n.isEmpty() ? "upscaled.png" : n;
+    n = n.replaceAll("[. ]+$", "");
+    if (n.isEmpty() || ".".equals(n)) return "upscaled.png";
+    /* Windows 保留设备名即使带扩展名也不可用，统一加前缀避开 */
+    int dot = n.indexOf('.');
+    String stem = dot >= 0 ? n.substring(0, dot) : n;
+    if (stem.matches("(?i)(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])")) n = "_" + n;
+    return n;
   }
 
   /* 历史文件真实路径必须直接落在历史目录内：canonical 解析掉 .. 与软链后，
