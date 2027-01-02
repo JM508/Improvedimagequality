@@ -229,7 +229,7 @@
     progressMode(false);
     prog.target = state.progress || 0;
     if (cancelBtn) cancelBtn.disabled = true;
-    say(window.__wowI18n ? window.__wowI18n.t("infer_gpu_fallback")
+    tip(window.__wowI18n ? window.__wowI18n.t("infer_gpu_fallback")
         : "显卡加速无响应，正在改用 CPU 继续…");
   };
   function cancelRun() {
@@ -903,6 +903,7 @@
         }
         stopTimer();
         busy(false);
+        if (!state.wasmFallback) tip("");
         var cw = Math.max(1, Math.round(state.inW * f));
         var ch = Math.max(1, Math.round(state.inH * f));
         if (tStart) {
@@ -951,7 +952,9 @@
           console.warn("upscale native failed, switching to compatible wasm:",
               msg.slice(0, 160));
           state.wasmFallback = true;
-          say(window.__wowI18n ? window.__wowI18n.t("infer_gpu_fallback")
+          /* 用 tip 而非 say：runWasm 启动会先 say("准备中…")、再被进度回调反复
+             清空，放 say 里用户根本看不到降级说明；tip 在整个兼容模式推理期间常驻 */
+          tip(window.__wowI18n ? window.__wowI18n.t("infer_gpu_fallback")
               : "显卡加速无响应，正在改用兼容模式继续…");
           runWasm();
           return;
@@ -963,6 +966,7 @@
           say(friendlyInferError(err && err.message));
           clearTaskMeta();
         }
+        tip("");
         progress(0, false);
         state.busy = false;
         state.cancelled = false;
@@ -984,7 +988,10 @@
     progress(0, true);
     progressMode(false);      // wasm 有真实分块进度，不做时间爬升
     setCancelVisible(true);
-    tip("");
+    tip(state.wasmFallback
+        ? (window.__wowI18n ? window.__wowI18n.t("infer_gpu_fallback")
+            : "显卡加速无响应，正在改用兼容模式继续…")
+        : "");
 
     var capped = null;
     var out = null;
@@ -1102,6 +1109,7 @@
           say(friendlyInferError(err && err.message));
           clearTaskMeta();
         }
+        if (state.wasmFallback) tip("");
         progress(0, false);
         state.busy = false;
         state.cancelled = false;

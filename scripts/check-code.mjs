@@ -1001,6 +1001,19 @@ ok("H86 原生双路径失败按模型与版本记忆并直接切 WASM，失败�
   && java.includes('if (nativeUnstable(model)) return "native_unavailable";')
   && java.includes('if (broken) markNativeUnstable(model);')
   && tools.includes('console.warn("upscale native failed, switching to compatible wasm:",'));
+ok("H87 WASM 放大倍数与随包 2× 模型一致（RealESRGAN/CUGAN 均为 2×）",
+  upscaleCopies.every((f) => {
+    const s = read(f);
+    return s.includes('animevideov3_x2_256.onnx`,tileSize:256,upscaleFactor:2')
+        && s.includes('realcugan_2x_nodenoise.onnx`,tileSize:384,upscaleFactor:2')
+        && !s.includes('animevideov3_x2_256.onnx`,tileSize:256,upscaleFactor:4');
+  })
+  && tools.includes('var FACTOR = { RealESRGAN: 2, RealCUGAN: 2 };'));
+ok("H88 降级提示常驻可见且收尾清理",
+  tools.includes('tip(window.__wowI18n ? window.__wowI18n.t("infer_gpu_fallback")')
+  && tools.includes('if (!state.wasmFallback) tip("");')
+  && tools.includes('if (state.wasmFallback) tip("");')
+  && toolsGen.includes('tip(window.__wowI18n ? window.__wowI18n.t("infer_gpu_fallback")'));
 
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(`回归断言: ${pass} 通过, ${fails.length} 失败`);
