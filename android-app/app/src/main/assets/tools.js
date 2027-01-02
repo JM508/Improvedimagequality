@@ -941,6 +941,19 @@
         notify(-1);
         progressMode(false);
         setCancelVisible(false);
+        var msg = String((err && err.message) || "");
+        /* 原生 GPU 与 -g -1 CPU 都失败（驱动不兼容、ABI 或原生 OOM）时，
+           自动切到包内自带的 WASM 模型再算一次，而不是把报错甩给用户；
+           cancelled / busy / bad_args 是确定状态，不做兜底。 */
+        if (!(err && err.cancelled)
+            && !/\bbusy\b|bad_args|destroyed|wasm-fallback/.test(msg)
+            && nativeReady() && !state.wasmFallback) {
+          state.wasmFallback = true;
+          say(window.__wowI18n ? window.__wowI18n.t("infer_gpu_fallback")
+              : "显卡加速无响应，正在改用兼容模式继续…");
+          runWasm();
+          return;
+        }
         if (err && err.cancelled) {
           say(window.__wowI18n ? window.__wowI18n.t("cancelled") : "已取消");
         } else {
@@ -957,18 +970,8 @@
   }
 
   /* ── 主流程 ───────────────────────────────────────────── */
-  function run() {
-    if (state.busy || !state.bitmap) return;
-    /* localhost 也算安全上下文，所以这里只拦真正的 http:// 局域网/域名访问 */
-    if (!window.isSecureContext) {
-      say(window.__wowI18n.t("t_no_https"));
-      return;
-    }
-    /* 原生桥可用时整条走 GPU 通道，不进下面的 wasm 链路 */
-    if (nativeReady()) {
-      runNative();
-      return;
-    }
+  /* 本地 WASM 链路：网页版、关 GPU 时的主链路，也是原生双路径失败后的最终兜底 */
+  function runWasm() {
     var model = pickModel();
     saveTaskMeta();
     state.busy = true;
@@ -1106,6 +1109,22 @@
         capped = null;
         return destroyUpscaler();
       });
+  }
+
+  function run() {
+    if (state.busy || !state.bitmap) return;
+    /* localhost 也算安全上下文，所以这里只拦真正的 http:// 局域网/域名访问 */
+    if (!window.isSecureContext) {
+      say(window.__wowI18n.t("t_no_https"));
+      return;
+    }
+    state.wasmFallback = false;
+    /* 原生桥可用时先走 GPU/CPU 通道，两路都失败再由 runNative 兜到 WASM */
+    if (nativeReady()) {
+      runNative();
+      return;
+    }
+    runWasm();
   }
 
   function draw(bitmap, cropW, cropH) {

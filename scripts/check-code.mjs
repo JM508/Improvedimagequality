@@ -986,6 +986,14 @@ ok("H84 推理链路彻底加固：独立 attempt 目录、降级提示、取消
   && tools.includes('if (tries < 5) {')
   && toolsGen.includes('window.__wowNcnnFallback = function () {')
   && (i18n.match(/infer_gpu_fallback:/g) || []).length === 11);
+ok("H85 原生双路径失败自动兜底本地 WASM，不让设备卡在显卡报错",
+  tools.includes('function runWasm() {')
+  && tools.includes('state.wasmFallback = true;')
+  && tools.includes('runWasm();')
+  && tools.includes('state.wasmFallback = false;')
+  && toolsGen.includes('function runWasm() {')
+  && toolsGen.includes('state.wasmFallback = true;')
+  && tools.includes('兼容模式继续…'));
 
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(`回归断言: ${pass} 通过, ${fails.length} 失败`);
