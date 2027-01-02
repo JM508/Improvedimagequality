@@ -27,7 +27,8 @@ function allowedExternal(raw) {
     const u = new URL(raw);
     if (u.protocol !== "https:" || u.username || u.password) return false;
     const h = u.hostname.toLowerCase();
-    return OPEN_HOSTS.some((host) => h === host || h.endsWith("." + host));
+    /* 精确主机，与 Android 端一致；不放行任意子域 */
+    return OPEN_HOSTS.some((host) => h === host);
   } catch (e) {
     return false;
   }

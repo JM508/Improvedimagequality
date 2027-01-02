@@ -922,16 +922,18 @@ public final class Diag {
       o.put("ver", versionName(ctx));
       o.put("vc", versionCode(ctx));
       o.put("level", level);
-      o.put("tag", clip(tag == null ? "-" : tag, 64));
+      o.put("tag", redact(clip(tag == null ? "-" : tag, 64)));
       o.put("ts", clip(ts == null ? "" : ts, 40));
       String body = redact(msg == null ? "" : msg.trim());
       if (body.length() > 2000) body = body.substring(0, 2000);
       if (body.isEmpty()) return false;
       o.put("msg", body);
-      o.put("model", clip((Build.MANUFACTURER + " " + Build.MODEL).trim(), 120));
-      o.put("os", clip("Android " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")", 80));
+      /* 机型/系统/标签同样可能夹带凭据（如定制 ROM 或异常标签），
+         自动上报会开成公开 Issue，统一先限长再脱敏 */
+      o.put("model", redact(clip((Build.MANUFACTURER + " " + Build.MODEL).trim(), 120)));
+      o.put("os", redact(clip("Android " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")", 80)));
       String cos = colorOsVersion();
-      if (!cos.isEmpty()) o.put("cos", cos);
+      if (!cos.isEmpty()) o.put("cos", redact(clip(cos, 64)));
       byte[] bytes = o.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
       conn = (HttpURLConnection) new URL(REPORT_URL).openConnection();
       conn.setConnectTimeout(REPORT_TIMEOUT_MS);

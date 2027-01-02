@@ -477,10 +477,12 @@ public class MainActivity extends Activity {
           consoleLogs++;
           String where = msg.sourceId() == null ? "" : msg.sourceId() + ":" + msg.lineNumber();
           String body = msg.message() == null ? "" : msg.message();
-          /* 系统错误页的相对资源加载失败（#2）是 WebView 自身噪声，不是应用缺陷：
+          /* 系统错误页的相对资源加载失败（#2）与用户主动取消推理时 wasm 进度
+             回调的 cancelled（#46/#48）是预期噪声，不是应用缺陷：
              降为 WARN 留本机日志，不自动上报开议题 */
           boolean webviewNoise = body.contains("chrome-error://")
-              || body.contains("Not allowed to load local resource");
+              || body.contains("Not allowed to load local resource")
+              || body.contains("Uncaught Error: cancelled");
           if (lv == android.webkit.ConsoleMessage.MessageLevel.ERROR && !webviewNoise) {
             Diag.error("Web", body + " (" + where + ")", null);
           } else {
@@ -1303,7 +1305,7 @@ public class MainActivity extends Activity {
         } else {
           if (outFile != null && outFile.exists()) outFile.delete();
           StringBuilder eb = new StringBuilder(exit == 0
-              ? "blank output (GPU/CPU 均未产出有效图片，可在设置中关闭 GPU 重试)"
+              ? "blank output (GPU/CPU 均未产出有效图片，请重试或调小分块)"
               : "ncnn exit=" + exit);
           for (String el : errLines) eb.append(" | ").append(el);
           if (firstErr != null) eb.append(" | GPU 首次失败: ").append(firstErr);
@@ -2766,10 +2768,11 @@ public class MainActivity extends Activity {
               probeSources(m.optString("url", ""), m.optString("ghUrl", ""), remote);
             }
           } catch (Exception e) {
-            /* 断网 / DNS 失败 / 连接被重置是环境问题，不是应用 bug：记 WARN
-               留在本机日志，但不自动上报开议题（否则离线时会刷出一串假异常）。 */
-            if (isNetError(e)) {
-              Diag.warn("Update", "检查更新失败（网络）: " + e.getMessage(), null);
+            /* 断网 / DNS 失败 / 连接被重置，以及清单线路域名不在白名单内（#43：
+               旧代理 ghproxy.io 之类的备源失效），都是线路/环境问题而非应用缺陷：
+               记 WARN 留在本机日志，但安全拦截照旧生效、不自动上报开议题。 */
+            if (isNetError(e) || e instanceof HostNotAllowedException) {
+              Diag.warn("Update", "检查更新失败（线路）: " + e.getMessage(), null);
             } else {
               Diag.error("Update", "检查更新失败: " + e.getMessage(), e);
             }
@@ -2794,11 +2797,19 @@ public class MainActivity extends Activity {
         public void run() {
           File out = null;
           try {
-            /* 桥参数来自 JS：先校验来源域名与 sha256 格式，再动下载目录 */
-            if (url != null && !url.trim().isEmpty() && !allowedHost(resolveUrl(url))) {
+            /* 桥参数来自 JS：先校验版本范围、地址长度、来源域名与 sha256 格式，再动下载目录。
+               expectCode<=0 会让下面的版本比对被跳过，等于允许装回任意旧版官方包（降级攻击）；
+               上限 localCode+5 与 compatManifestOk 的跨度约束保持一致。 */
+            int localCode = localVersionCode();
+            if (expectCode <= 0 || expectCode > localCode + 5) {
+              throw new IOException(L10n.t(MainActivity.this, "err_download_url_invalid"));
+            }
+            if (url != null && (url.length() > 8192
+                || (!url.trim().isEmpty() && !allowedHost(resolveUrl(url))))) {
               throw new IOException(L10n.t(MainActivity.this, "err_bad_download_host"));
             }
-            if (ghUrl != null && !ghUrl.trim().isEmpty() && !allowedHost(resolveUrl(ghUrl))) {
+            if (ghUrl != null && (ghUrl.length() > 8192
+                || (!ghUrl.trim().isEmpty() && !allowedHost(resolveUrl(ghUrl))))) {
               throw new IOException(L10n.t(MainActivity.this, "err_bad_gh_host"));
             }
             if (sha256 == null || !sha256.matches("(?i)[0-9a-f]{64}")) {
@@ -2842,6 +2853,17 @@ public class MainActivity extends Activity {
             for (String u : sources) {
               try {
                 got = download(resolveUrl(u), out, size);
+                /* #44：某条代理返回被篡改或缓存串版的包时，别直接判安装失败，
+                   删掉这份换下一条源重试；sha256 校验一道也不放宽。 */
+                String gotSha = sha256Of(out);
+                if (sha256 != null && sha256.length() >= 32
+                    && !sha256.equalsIgnoreCase(gotSha)) {
+                  got = -1;
+                  if (out.exists()) out.delete();
+                  last = new IOException(L10n.t(MainActivity.this, "err_sha_mismatch"));
+                  Diag.warn("Update", "下载源校验不通过，换下一个: " + u, null);
+                  continue;
+                }
                 Diag.info("Update", "下载成功，来源: " + u);
                 break;
               } catch (Exception e) {
@@ -2866,7 +2888,7 @@ public class MainActivity extends Activity {
             }
             int apCode = Build.VERSION.SDK_INT >= 28
                 ? (int) ap.getLongVersionCode() : ap.versionCode;
-            if (!getPackageName().equals(ap.packageName) || (expectCode > 0 && apCode != expectCode)) {
+            if (!getPackageName().equals(ap.packageName) || apCode != expectCode) {
               out.delete();
               throw new IOException(L10n.t(MainActivity.this, "err_apk_version",
                   "v", ap.versionName, "code", apCode, "expect", expectCode));
@@ -3107,7 +3129,7 @@ public class MainActivity extends Activity {
   private static boolean isOfficialManifestUrl(String url) {
     try {
       URL u = new URL(url);
-      if (!"https".equalsIgnoreCase(u.getProtocol())) return false;
+      if (!"https".equalsIgnoreCase(u.getProtocol()) || u.getUserInfo() != null) return false;
       String h = u.getHost() == null ? "" : u.getHost().toLowerCase(Locale.US);
       return h.equals("wow-blog.app.workbuddy.host") || h.equals("raw.githubusercontent.com");
     } catch (Throwable ignore) {
@@ -3127,8 +3149,8 @@ public class MainActivity extends Activity {
     if (code <= localCode || code > localCode + 5) return false;
     if (!sha.matches("(?i)[0-9a-f]{64}")) return false;
     try {
-      if (url.trim().isEmpty() || !allowedHost(new URL(url))) return false;
-      if (!ghUrl.trim().isEmpty() && !allowedHost(new URL(ghUrl))) return false;
+      if (url.trim().isEmpty() || !allowedHost(resolveUrl(url))) return false;
+      if (!ghUrl.trim().isEmpty() && !allowedHost(resolveUrl(ghUrl))) return false;
     } catch (Throwable ignore) {
       return false;
     }
@@ -3381,9 +3403,15 @@ public class MainActivity extends Activity {
         fetchBytesChecked(u, hops, MANIFEST_TIMEOUT_MS), "UTF-8"));
   }
 
+  /* 清单线路域名不在白名单内：调用方据此按线路不可用降级，避免刷错误议题；
+     安全拦截本身不变，仍不会向站外地址发起请求。 */
+  private static final class HostNotAllowedException extends IOException {
+    HostNotAllowedException(String message) { super(message); }
+  }
+
   private byte[] fetchBytesChecked(URL u, int hops, int timeoutMs) throws Exception {
     if (hops > 5) throw new IOException(L10n.t("err_redirect_limit"));
-    if (!allowedHost(u)) throw new IOException(L10n.t("err_host_not_allowed", "url", u));
+    if (!allowedHost(u)) throw new HostNotAllowedException(L10n.t("err_host_not_allowed", "url", u));
     HttpURLConnection c = (HttpURLConnection) u.openConnection();
     c.setConnectTimeout(timeoutMs);
     c.setReadTimeout(timeoutMs);
@@ -3441,19 +3469,23 @@ public class MainActivity extends Activity {
 
   private static boolean allowedOpenHost(String h) {
     if (h == null) return false;
+    /* 精确主机：不放行任意子域，避免 *.github.com 之类被滥用的开放重定向域 */
     for (String host : OPEN_HOSTS) {
-      if (h.equals(host) || h.endsWith("." + host)) return true;
+      if (h.equals(host)) return true;
     }
     return false;
   }
 
   private static boolean allowedHost(URL u) {
-    if (u == null || !"https".equalsIgnoreCase(u.getProtocol())) return false;
+    /* 与 allowedOpenUri / 桌面端 allowedExternal 一致：拒绝 userinfo，
+       防止 https://github.com@evil.com 这类视觉欺骗与代理 URL 拼接混淆；
+       同时只认精确主机，不放行任意子域（如 evil.githubusercontent.com） */
+    if (u == null || !"https".equalsIgnoreCase(u.getProtocol()) || u.getUserInfo() != null) return false;
     String h = u.getHost();
     if (h == null) return false;
     h = h.toLowerCase(Locale.US);
     for (String ok : UPDATE_HOSTS) {
-      if (h.equals(ok) || h.endsWith("." + ok)) return true;
+      if (h.equals(ok)) return true;
     }
     return false;
   }
@@ -3724,7 +3756,8 @@ public class MainActivity extends Activity {
   /* 上次下好的包还在、sha、版本号与官方签名证书都对得上，就直接装，别再清目录重下 */
   private boolean reusableApk(File f, String sha, int code) {
     if (f == null || !f.isFile() || f.length() <= 0) return false;
-    if (code > 0 && apkCodeOf(f) != code) return false;
+    /* 无条件比对版本号：code<=0 时若跳过检查，缓存目录里的旧版包会被当成可复用包装回去 */
+    if (apkCodeOf(f) != code) return false;
     if (!apkCertMatches(f)) return false;
     if (sha != null && sha.length() >= 32) {
       try {
@@ -3787,9 +3820,38 @@ public class MainActivity extends Activity {
   /* 缓存统计与清理 */
 
   private long measureCache() {
-    long n = dirSize(getCacheDir());
+    /* 与 wipeCacheDirs 的清理口径对齐：cache/update 中受保护的待装 APK
+       清缓存时不会删，就不该算进「缓存占用」，否则点完清除数字几乎不动。 */
+    long n = 0;
+    File[] kids = getCacheDir().listFiles();
+    if (kids != null) {
+      for (File k : kids) {
+        if ("update".equals(k.getName())) {
+          File[] us = k.listFiles();
+          if (us != null) {
+            for (File u : us) if (!isProtectedApk(u)) n += dirSize(u);
+          }
+        } else {
+          n += dirSize(k);
+        }
+      }
+    }
     File ext = getExternalCacheDir();
-    if (ext != null) n += dirSize(ext);
+    if (ext != null) {
+      File[] eks = ext.listFiles();
+      if (eks != null) {
+        for (File e : eks) {
+          if ("update".equals(e.getName())) {
+            File[] us = e.listFiles();
+            if (us != null) {
+              for (File u : us) if (!isProtectedApk(u)) n += dirSize(u);
+            }
+          } else {
+            n += dirSize(e);
+          }
+        }
+      }
+    }
     File aw = new File(getApplicationInfo().dataDir, "app_webview");
     if (aw.isDirectory()) {
       n += dirSize(new File(aw, "Default/HTTP Cache"));
@@ -3836,11 +3898,11 @@ public class MainActivity extends Activity {
     }
     boolean ncnnLive = bridge != null && (bridge.ncnnRunning
         || bridge.ncnnResultJson != null || rfInCache);
-    if (ncnnLive) {
-      deleteChildrenExcept(getCacheDir(), "update", "ncnn");
-    } else {
-      deleteChildrenExcept(getCacheDir(), "update");
-    }
+    deleteChildrenExcept(getCacheDir(), "update", "ncnn");
+    /* ncnnLive 里只有「正在算」才需整层不动；已算完但页面还没取走的结果，
+       只保留 rf 指向的那一张 result.png，输入图、中间图、旧 attempt 的大文件
+       都是缓存大头，照删。否则刚算完图来清缓存，占用几乎降不下来。 */
+    if (!ncnnLive || !bridge.ncnnRunning) wipeNcnnCache(rfInCache ? rf : null);
     pruneUpdateDir(new File(getCacheDir(), "update"));
     File ext = getExternalCacheDir();
     if (ext != null) {
@@ -3879,6 +3941,45 @@ public class MainActivity extends Activity {
     File[] kids = dir == null ? null : dir.listFiles();
     if (kids == null) return;
     for (File k : kids) deleteTree(k);
+  }
+
+  /* 精细清 cache/ncnn：只保住 rf（当前未交付的 result.png）及其父目录链，
+     输入图、同目录的 mid*.png 中间图、旧 attempt 的残留全删；
+     没有待交付结果时整层清掉。 */
+  private void wipeNcnnCache(File rf) {
+    File root = new File(getCacheDir(), "ncnn");
+    if (!root.isDirectory()) return;
+    File keep = null;
+    if (rf != null) {
+      try { keep = rf.getCanonicalFile(); } catch (Throwable ignore) {}
+    }
+    wipeNcnnCacheTree(root, keep);
+  }
+
+  private static void wipeNcnnCacheTree(File dir, File keep) {
+    File[] kids = dir.listFiles();
+    if (kids == null) return;
+    for (File k : kids) {
+      if (keep != null) {
+        try {
+          File c = k.getCanonicalFile();
+          if (c.equals(keep)) continue;
+          File keepParent = keep.getParentFile();
+          /* 走到结果所在目录时只保留 result.png 本身：4x 推理的 mid0.png
+             与结果同尺寸级别，过去整目录保留会让它一直占着几十 MB，
+             清完缓存数字几乎不降。 */
+          if (keepParent != null && c.equals(keepParent)) {
+            File[] siblings = c.listFiles();
+            if (siblings != null) {
+              for (File s : siblings) if (!keep.equals(s)) deleteTree(s);
+            }
+            continue;
+          }
+          if (keep.getPath().startsWith(c.getPath() + File.separator)) continue;
+        } catch (Throwable ignore) {}
+      }
+      deleteTree(k);
+    }
   }
 
   /* 同名子项跳过，其余照删（可同时保住多个子目录） */

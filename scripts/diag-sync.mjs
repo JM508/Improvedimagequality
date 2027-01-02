@@ -6,7 +6,8 @@
    2. 按指纹（level|tag|msg 的 md5 前 16 位）去重：
       · 没有对应 Issue → 新建（带 app-diag 标签）；
       · 已有且打开 → 超过 12 小时才补一条评论，避免刷屏；
-      · 已有但已关闭 → 仅当上报来自更高版本时才重新打开，旧版本重复上报直接跳过（已修问题不被旧包反复顶开）；
+      · 已有但已关闭 → 仅当上报版本高于关闭基线时才重新打开；基线优先取议题正文/评论里的
+        <!-- diag-fixed-vc:N -->（关闭时标注的修复版本），没有才回退首次上报版本（已修问题不被积压旧行顶开）；
    3. 处理完把行标为 synced_at；标记失败下次重跑，去重保证不重复开单。
    环境变量：GITHUB_TOKEN / GITHUB_REPOSITORY / DIAG_API / DIAG_KEY
    ══════════════════════════════════════════════════════════════ */
@@ -92,6 +93,40 @@ function vcOf(body) {
   return m ? Number(m[1]) : 0;
 }
 
+/* 上报版本号异常（非整数、0、超大值）时按 0 处理，避免单条脏数据
+   凭 Number("999999999") 顶开已关闭议题；正常 versionCode 远小于 10000 */
+function plausibleVc(v) {
+  const n = Number(v);
+  return Number.isInteger(n) && n > 0 && n < 10000 ? n : 0;
+}
+
+/* 已修议题的关闭基线：正文或评论里的 <!-- diag-fixed-vc:N --> 表示
+   N 及以上版本已修复，只有 versionCode > N 的真实新复发才允许重开。
+   没有标记时回退到议题正文首次上报的 versionCode。 */
+async function fixedVcOf(issue) {
+  let best = 0;
+  const scan = (s) => {
+    for (const m of String(s || "").matchAll(/<!--\s*diag-fixed-vc:(\d+)\s*-->/g)) {
+      best = Math.max(best, Number(m[1]) || 0);
+    }
+  };
+  scan(issue && issue.body);
+  if (best > 0) return best;
+  try {
+    const c = await gh("GET", `/repos/${REPO}/issues/${issue.number}/comments?per_page=100`);
+    if (c.ok && Array.isArray(c.data)) for (const item of c.data) {
+      const b = String(item.body || "");
+      /* 机器人「再次出现 / 问题再次出现」评论由客户端可控字段拼成，
+         不能让它参与关闭基线判定，防止伪造 diag-fixed-vc 标记压住真实复发 */
+      if (/^(再次出现|问题再次出现)[:：]/.test(b.trim())) continue;
+      scan(b);
+    }
+  } catch (e) {
+    /* 读不到评论时按老规则回退，不阻断主流程 */
+  }
+  return best;
+}
+
 /* 日志发生时间（Diag 固定 UTC+8 写「yyyy-MM-dd HH:mm:ss.SSS」）。
    补报的旧日志入库时间很新，但发生时间早于议题关闭/创建时间，
    不能拿它当「新版复现」去顶开或评论议题。 */
@@ -122,7 +157,10 @@ function safeFence(s) {
 }
 
 function safeCell(s, max) {
-  return oneLine(s, max).replace(/\|/g, "\\|") || "-";
+  /* 表格单元格同样会进 Issue 正文或评论：模型/版本等字段客户端可控，
+     若只转管道符，仍可夹带 <!-- diag-sig:... --> 或 <!-- diag-fixed-vc:N -->
+     污染去重签名与关闭基线，故与异常摘要一样统一中和围栏和 HTML 注释 */
+  return safeFence(oneLine(s, max).replace(/\|/g, "\\|")) || "-";
 }
 
 function safeAtom(s, max) {
@@ -225,7 +263,7 @@ async function main() {
             skipped++;
             doneIds.push(row.id);
           }
-        } else if (Number(row.vc) > vcOf(it.body)
+        } else if (plausibleVc(row.vc) > (await fixedVcOf(it) || vcOf(it.body))
             && reportTimeOf(row) > Date.parse(it.closed_at || it.created_at || 0)) {
           const o = await gh("PATCH", `/repos/${REPO}/issues/${it.number}`, { state: "open" });
           if (!o.ok) {

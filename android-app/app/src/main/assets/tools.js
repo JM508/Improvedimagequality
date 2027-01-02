@@ -82,8 +82,13 @@
     lastSize: "",
     lastModel: "",
     cancelled: false,  // 本轮是否被用户取消（原生与 wasm 共用）
-    pickSeq: 0         // 选图序号：连续选图时，先解码完的旧图不能覆盖后选的
+    pickSeq: 0,        // 选图序号：连续选图时，先解码完的旧图不能覆盖后选的
+    runSeq: 0,         // 推理轮次：防止上一轮的取消补发定时器误杀新一轮
+    cancelTick: 0      // 取消补发定时器句柄，结束即清
   };
+  function clearCancelTick() {
+    if (state.cancelTick) { clearInterval(state.cancelTick); state.cancelTick = 0; }
+  }
 
   /* 任务元信息镜像：只存宽高/模型，不存图片本体。
      页面被系统回收重建、但原生 ncnn 子进程还在跑时，靠这份元信息恢复
@@ -231,6 +236,8 @@
   function cancelRun() {
     if (!state.busy || state.cancelled) return;
     state.cancelled = true;
+    var seq = state.runSeq;
+    clearCancelTick();
     /* 取消按钮留到原生确认结束再隐藏：此前一点就隐藏，
        子进程卡住时进度停在半截、按钮也没了，看起来像死机 */
     if (cancelBtn) cancelBtn.disabled = true;
@@ -239,10 +246,12 @@
     }
     notify(-1);
     /* 每 8 秒补发一次取消（幂等，催促顽固子进程退出），
-       累计 40 秒仍无回调才强制复位界面，避免撞上 native busy。 */
+       累计 40 秒仍无回调才强制复位界面，避免撞上 native busy。
+       若用户很快重开新一轮（runSeq 变了），旧定时器必须立刻退场，
+       否则它会把新一轮误当成顽固子进程取消掉。 */
     var tries = 0;
-    var cancelTick = setInterval(function () {
-      if (!state.busy) { clearInterval(cancelTick); return; }
+    state.cancelTick = setInterval(function () {
+      if (!state.busy || state.runSeq !== seq) { clearCancelTick(); return; }
       tries++;
       if (tries < 5) {
         if (window.WowNative && typeof window.WowNative.ncnnCancel === "function") {
@@ -250,7 +259,7 @@
         }
         return;
       }
-      clearInterval(cancelTick);
+      clearCancelTick();
       /* 原生子进程仍卡着时前端必须先复位界面，但屏幕常亮锁与通知栏进度
          也要一起收掉，否则退出这一轮后手机一直不熄屏、通知条也不消失 */
       busy(false);
@@ -801,6 +810,8 @@
     var model = pickModel();
     var f = FACTOR[model];
     saveTaskMeta();
+    state.runSeq++;
+    clearCancelTick();
     state.busy = true;
     state.cancelled = false;
     setRunning(true);
@@ -901,6 +912,7 @@
         }
         finishProgress();
         clearTaskMeta();
+        clearCancelTick();
         state.busy = false;
         state.cancelled = false;
         setCancelVisible(false);
@@ -914,6 +926,7 @@
         stopTimer();
         busy(false);
         notify(-1);
+        clearCancelTick();
         setCancelVisible(false);
         if (err && err.cancelled) {
           say(window.__wowI18n ? window.__wowI18n.t("cancelled") : "已取消");
@@ -935,6 +948,8 @@
   function runWasm() {
     var model = pickModel();
     saveTaskMeta();
+    state.runSeq++;
+    clearCancelTick();
     state.busy = true;
     state.cancelled = false;
     setRunning(true);
@@ -981,9 +996,10 @@
         busy(true);
         return up.upscale(capped, {
           onProgress: function (pct) {
-            if (state.cancelled) {
-              var ce = new Error("cancelled"); ce.cancelled = true; throw ce;
-            }
+            /* #46/#48：wasm 分块进度回调可能由异步栈触发，在这里 throw cancelled
+               会绕过外层 Promise 链变成 Uncaught Error 并自动开议题。
+               取消后静默忽略进度即可，最终由 .then(result) 的取消检查统一收尾。 */
+            if (state.cancelled) return;
             var p = Math.max(0, Math.min(100, Math.round(pct || 0)));
             state.progress = p;
             progress(PRE_PCT + p * (100 - PRE_PCT) / 100, true);
@@ -1025,6 +1041,7 @@
         clearTaskMeta();
         /* 完成后的话术由 draw() 的打包回调负责（「正在打包图片…」→「完成，可以保存了」），
            这里不再写，否则会把「正在打包」覆盖成「完成」，点下去还是空链接。 */
+        clearCancelTick();
         state.busy = false;
         state.cancelled = false;
         setCancelVisible(false);
@@ -1042,6 +1059,7 @@
         stopTimer();
         busy(false);
         notify(-1);
+        clearCancelTick();
         setCancelVisible(false);
         if (err && err.cancelled) {
           say(window.__wowI18n ? window.__wowI18n.t("cancelled") : "已取消");

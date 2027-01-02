@@ -192,7 +192,8 @@ ok("E4 性能设置对象不被推理脚本覆盖",
   && bundle.includes("window.__wowPerfDiag"));
 ok("E5 确认弹窗文案全走字典",
   bundle.includes('confirmAsk(tr("diag_clear_title"), tr("diag_clear_msg"), tr("clear_now"), tr("clear_cancel"))')
-  && bundle.includes('confirmAsk(tr("hist_clear_title"), tr("hist_clear_msg"), tr("hist_yes"), tr("hist_no"))')
+  && bundle.includes('confirmAsk(tr("hist_clear_title"), tr("hist_clear_msg"), tr("hist_yes"), tr("hist_no"), true)')
+  && bundle.includes('confirmAsk(tr("hist_del_one_title"), "", tr("delete_short"), tr("confirm_no"), true)')
   && !/confirmAsk\("/.test(bundle));
 
 /* 8b. 类别 F：原生层用户可见提示十一语 */
@@ -332,7 +333,7 @@ ok("G7 生成页所有内联脚本语法合法", scriptsOk);
 
 /* 8. diag-sync.mjs 纯函数与成功/失败路径 */
 const src = sync.split("main().catch(")[0]
-  + "\nexport { main, sigOf, safeFence, safeCell, safeAtom, reportTimeOf, vcOf, buildBody };\n";
+  + "\nexport { main, sigOf, safeFence, safeCell, safeAtom, reportTimeOf, vcOf, plausibleVc, fixedVcOf, buildBody };\n";
 const testMod = path.join(TMP, "diag-sync-test.mjs");
 fs.writeFileSync(testMod, src, "utf8");
 process.env.DIAG_KEY = "test-key";
@@ -341,8 +342,14 @@ process.env.GITHUB_REPOSITORY = "JM508/Improvedimagequality";
 process.env.DIAG_API = "https://example.invalid/.cloud/database/rest";
 const ds = await import(pathToFileURL(testMod).href);
 eq("safeCell 管道与换行", ds.safeCell("a|b\nc"), "a\\|b c");
+ok("safeCell 中和客户端字段里的注释与围栏",
+  !ds.safeCell("X<!-- diag-fixed-vc:999 -->", 64).includes("<!--")
+  && !ds.safeCell("X```-->", 64).includes("```"));
 ok("safeFence 围栏与注释中和", !ds.safeFence("```\n<!-- diag-sig:abc -->\n</details>~~~").includes("<!--"));
 eq("vcOf 提取", ds.vcOf("| 应用版本 | 2.4（vc46） |"), 46);
+eq("plausibleVc 正常值", ds.plausibleVc("50"), 50);
+eq("plausibleVc 异常值归零", ds.plausibleVc("999999999"), 0);
+eq("fixedVcOf 关闭基线标记", await ds.fixedVcOf({ body: "<!-- diag-fixed-vc:47 -->", number: 7 }), 47);
 eq("reportTimeOf +08:00", new Date(ds.reportTimeOf({ ts: "2026-12-22 10:00:00.000" })).toISOString(),
   "2026-12-22T02:00:00.000Z");
 ok("sigOf OOM 归一化",
@@ -352,7 +359,7 @@ ok("buildBody 含去重标记",
   ds.buildBody({ level: "ERROR", tag: "Update", msg: "x" }, "0123456789abcdef")
     .includes("<!-- diag-sig:0123456789abcdef -->"));
 
-function mockFetch({ issues, commentStatus = 200, patchStatus = 200, createStatus = 201 }) {
+function mockFetch({ issues, comments = [], commentStatus = 200, patchStatus = 200, createStatus = 201 }) {
   const calls = [];
   globalThis.fetch = async (url, init = {}) => {
     const method = init.method || "GET";
@@ -367,7 +374,7 @@ function mockFetch({ issues, commentStatus = 200, patchStatus = 200, createStatu
         ts, created_at: now.toISOString(), model: "m", os: "o" }];
     } else if (u.includes("/issues?state=all")) data = issues;
     else if (u.includes("/labels")) status = 422;
-    else if (u.includes("/issues/") && u.includes("/comments")) { status = commentStatus; data = {}; }
+    else if (u.includes("/issues/") && u.includes("/comments")) { status = commentStatus; data = method === "GET" ? comments : {}; }
     else if (u.includes("/issues/") && method === "PATCH") { status = patchStatus; data = {}; }
     else if (u.endsWith("/issues") && method === "POST") {
       status = createStatus;
@@ -405,6 +412,29 @@ calls = mockFetch({ issues: [{ number: 7, state: "closed",
   created_at: oldTime, closed_at: oldTime, updated_at: oldTime }] });
 await ds.main();
 ok("重开+评论成功标已同步", marked(calls));
+
+calls = mockFetch({ issues: [{ number: 7, state: "closed",
+  body: `| 应用版本 | 2.4（vc46） |\n<!-- diag-fixed-vc:47 -->\n<!-- diag-sig:${sig} -->`,
+  created_at: oldTime, closed_at: oldTime, updated_at: oldTime }] });
+await ds.main();
+ok("已关闭议题的修复基线阻止旧版本顶开",
+  marked(calls) && !calls.some((c) => c.method === "PATCH" && c.url.includes("/issues/7")));
+
+calls = mockFetch({ issues: [{ number: 7, state: "closed",
+  body: `| 应用版本 | 2.4（vc46） |\n<!-- diag-sig:${sig} -->`,
+  created_at: oldTime, closed_at: oldTime, updated_at: oldTime }],
+  comments: [{ body: "已修复，2.5（vc47）<!-- diag-fixed-vc:47 -->" }] });
+await ds.main();
+ok("评论里的修复基线同样阻止重开",
+  marked(calls) && !calls.some((c) => c.method === "PATCH" && c.url.includes("/issues/7")));
+
+calls = mockFetch({ issues: [{ number: 7, state: "closed",
+  body: `| 应用版本 | 2.4（vc46） |\n<!-- diag-sig:${sig} -->`,
+  created_at: oldTime, closed_at: oldTime, updated_at: oldTime }],
+  comments: [{ body: "再次出现：2.6（vc50）<!-- diag-fixed-vc:999 -->" }] });
+await ds.main();
+ok("机器人自动评论不能伪造关闭基线",
+  marked(calls) && calls.some((c) => c.method === "PATCH" && c.url.includes("/issues/7")));
 
 calls = mockFetch({ issues: [] });
 await ds.main();
@@ -577,10 +607,10 @@ ok("H25 导航栏与外观样式文案十一语齐备",
   ["nav_home", "nav_hist", "nav_style_title", "nav_style_liquid",
    "nav_style_float", "nav_style_flat"].every((k) => langs.every((l) => typeof I18N[l][k] === "string" && I18N[l][k]))
   && bundle.includes("tr(NAV_STYLE_TR[s])"));
-ok("H26 二级页收起导航栏、标题左移去返回键、核心功能居中且升级不重放引导",
+ok("H26 主设置页收起导航栏、标题左移、核心功能居中且升级不重放引导",
   ['function syncNavHidden()',
-   'nav.hidden = sub || (!!picking && !layer.hidden && cur === "hist");',
-   '.st-back { display: none; }',
+   'nav.hidden = sub || (!layer.hidden && cur === "hist" && (!!picking || !!immerse));',
+   '.st-back {\n  display: none;',
    'margin: 0; text-align: left;', 'justify-content: center;\n  align-items: center;',
    'native("isOnboarded") === true', 'native("setOnboarded", true)',
    'window.WowNative.setOnboarded(false)'].every((n) => bundle.includes(n))
@@ -620,12 +650,12 @@ ok("H30 返回栈带 steps 快照防错位、历史大图保存走文件流不�
   && !java.includes('String d = historyLoad(id);'));
 ok("H31 历史大图加载失败时一并消费其压入的历史层，避免返回键多弹一格",
   /viewImg\.onerror\s*=\s*function\s*\(\)\s*\{[\s\S]{0,300}?closeView\(true\)/.test(bundle));
-ok("H32 普通悬浮（实心不透明）与液态玻璃（半透明磨砂+底光折射）外观明显区分",
-  ['border: 1.5px solid #cfd4dc;', 'border-radius: 18px;',
-   'html[data-nav-style="liquid"] body {', 'background-attachment: fixed;',
-   'background: rgba(255, 255, 255, 0.58);',
-   '-webkit-backdrop-filter: blur(24px) saturate(200%);',
-   'border: 1px solid rgba(255, 255, 255, 0.72);',
+ok("H32 普通悬浮（实心不透明）与液态玻璃（半透明磨砂+胶囊内色散）外观明显区分",
+  ['border: 1.5px solid #cfd4dc;', 'border-radius: 16px;',
+   'background: rgba(255, 255, 255, 0.16);',
+   'background-image: linear-gradient(110deg, rgba(79, 140, 255, 0.10), rgba(168, 120, 255, 0.08) 52%, rgba(64, 200, 190, 0.07));',
+   '-webkit-backdrop-filter: blur(34px) saturate(190%);',
+   'border: 1px solid rgba(255, 255, 255, 0.52);',
    'document.documentElement.setAttribute("data-nav-style", s);'].every((n) => bundle.includes(n)));
 ok("H33 恢复任务不拼 CSS 选择器且缩略图读取设 256KB 上限",
   ['radios[ri].value === m.model',
@@ -681,7 +711,7 @@ ok("H42 诊断日志自动上报开关与实际默认值一致",
   && diag.includes('getBoolean(K_REPORT, true)'));
 
 ok("H43 历史多选模式收起底部导航，删除操作条不被导航压住",
-  bundle.includes('nav.hidden = sub || (!!picking && !layer.hidden && cur === "hist");')
+  bundle.includes('nav.hidden = sub || (!layer.hidden && cur === "hist" && (!!picking || !!immerse));')
   && bundle.includes('    syncNavHidden();\n  }\n\n  /* 离开历史页')
   && bundle.includes('    syncNavHidden();\n  }')
   && bundle.includes('var picking = false;'));
@@ -704,17 +734,19 @@ ok("H45 关闭设置/历史层按层深度一次退回功能主页，重载残�
   && bundle.includes('wowSteps: steps.slice(), wowLayer: 1 }, "");')
   && !bundle.includes('try { history.back(); } catch (e) { closeLayer(true); }'));
 
-ok("H46 液态玻璃在设置/历史层同步底部柔光，不会退化为普通悬浮",
-  bundle.includes('html[data-nav-style="liquid"] .st-layer {')
-  && bundle.includes('html[data-theme="dark"][data-nav-style="liquid"] .st-layer {')
-  && bundle.includes('radial-gradient(58% 24% at 16% 100%, rgba(79, 140, 255, 0.30), transparent 72%)')
-  && bundle.includes('background-attachment: fixed;'));
+ok("H46 液态玻璃彩光只留在导航胶囊内部，页面与设置/历史层无多余色块",
+  !bundle.includes('html[data-nav-style="liquid"] body {')
+  && !bundle.includes('html[data-nav-style="liquid"] .st-layer {')
+  && !bundle.includes('background-attachment: fixed;')
+  && !bundle.includes('radial-gradient(58%')
+  && bundle.includes('background-image: linear-gradient(110deg, rgba(79, 140, 255, 0.10)')
+  && bundle.includes('background-image: linear-gradient(110deg, rgba(79, 140, 255, 0.08)'));
 
 ok("H47 关闭设置/历史层时复位所有二级页 hidden，不留页面状态残留",
   bundle.includes('function resetShowPages(name) {')
   && bundle.includes('function showPage(name) {')
-  && bundle.includes('    resetShowPages(name);\n    layer.scrollTop = 0;')
-  && bundle.includes('      resetShowPages("main");\n      if (typeof resetHistPick === "function") resetHistPick();'));
+  && bundle.includes('    resetShowPages(name);\n    if (typeof syncHistViewClass === "function") syncHistViewClass(name);\n    layer.scrollTop = 0;')
+  && bundle.includes('      resetShowPages("main");\n      if (layer) layer.classList.remove("is-hist-immerse");\n      if (typeof resetHistPick === "function") resetHistPick();'));
 
 ok("H48 Toast 抬高到三种底部导航样式上方，不遮挡导航图标与文字",
   bundle.includes('bottom: calc(var(--sab, env(safe-area-inset-bottom, 0px)) + 92px);\n  z-index: 120;')
@@ -946,7 +978,7 @@ ok("H81 原生结果校验非空白并触发 CPU 降级，新一轮/取消清理
   && java.includes('private boolean validResultImage(File out, File input,')
   && java.includes('lastValid = exit == 0 && validResultImage(outFile, inFile, errLines, expectW, expectH);')
   && java.includes('} else if (lastValid) {')
-  && java.includes('blank output (GPU/CPU 均未产出有效图片，可在设置中关闭 GPU 重试)')
+  && java.includes('blank output (GPU/CPU 均未产出有效图片，请重试或调小分块)')
   && java.includes('dropNcnnReadyFile();')
   && tools.includes('if (!bmp || bmp.width < 1 || bmp.height < 1) throw new Error("blank output");')
   && tools.includes('sigsegv|stalled|blank output/')
@@ -972,7 +1004,7 @@ ok("H84 推理链路保留独立目录、取消早退与纯色输出判定",
   && java.includes('if (ncnnCancelled) throw new IOException("cancelled");')
   && java.includes('if (!imagePixels(input, inU, inT) || !inU[0]) return false;')
   && java.includes('沿父目录链判断是否在受保护范围内')
-  && tools.includes('var cancelTick = setInterval(function () {')
+  && tools.includes('state.cancelTick = setInterval(function () {')
   && tools.includes('if (tries < 5) {'));
 ok("H85 不自动切 WASM 兼容引擎，仅网页版或用户关 GPU 时走 WASM",
   tools.includes('function runWasm() {')
@@ -1050,6 +1082,190 @@ ok("H100 桌面外链仅白名单 https，window.open/导航不能借 shell.open
 ok("H101 诊断脱敏覆盖 secret/password/sig 等查询与 JSON 敏感字段",
   diag.includes('sharecode|secret|client_secret|password|passwd|sig|signature|auth')
   && diag.includes('apiKey|api_key|authorization|x-api-key|secret|client_secret|password|passwd|token|access_token'));
+ok("H102 顶部磨砂层收在标题栏内以 mask 平滑收尾，常驻透出模糊字、无横杠且不遮住设置可点行",
+  [bundle, genHtml].every((s) =>
+    s.includes(".st-bar::before {")
+    && s.includes("height: var(--bar-h);")
+    && !s.includes("height: calc(var(--bar-h) + 72px);")
+    && s.includes("-webkit-backdrop-filter: blur(var(--bar-blur, 30px)) saturate(190%);")
+    && s.includes("backdrop-filter: blur(var(--bar-blur, 30px)) saturate(190%);")
+    && s.includes("mask-image: linear-gradient(to bottom, #000 0%, #000 calc(var(--bar-h) - 16px), transparent 100%);")
+    && !s.includes(".st-bar::after")
+    && s.includes("--bar-bg: rgba(255, 255, 255, 0.20);")
+    && s.includes("--bar-bg: rgba(15, 17, 22, 0.28);")
+    && s.includes("--bar-bg: rgba(30, 34, 44, 0.22);")));
+ok("H103 设置列表不回显当前深浅值「浅色」，主题与外观页内三选一仍保留",
+  [bundle, genHtml].every((s) =>
+    s.includes('id="st-theme-val" hidden>浅色<')
+    && !s.includes('val.textContent = mode === "follow"')
+    && s.includes('data-mode="follow"') && s.includes('data-mode="light"') && s.includes('data-mode="dark"')));
+ok("H104 液态玻璃导航高透强模糊并给选中项独立高亮胶囊，深浅色均生效",
+  [bundle, genHtml].every((s) =>
+    s.includes('.st-nav[data-style="liquid"] {')
+    && s.includes('border-radius: 26px;')
+    && s.includes('.st-nav[data-style="liquid"] .st-nav-b.is-on {')
+    && s.includes('background: rgba(255, 255, 255, 0.50);')
+    && s.includes('html[data-theme="dark"] .st-nav[data-style="liquid"] .st-nav-b.is-on {')
+    && s.includes('background: rgba(255, 255, 255, 0.12);')
+    && s.includes('html:not([data-theme]) .st-nav[data-style="liquid"] {')));
+ok("H105 液态玻璃与普通悬浮两款导航等比收紧，标准贴底保持不变",
+  [bundle, genHtml].every((s) =>
+    s.includes('.st-nav[data-style="float"] {')
+    && s.includes('left: 20px; right: 20px;')
+    && s.includes('padding: 3px 5px; border-radius: 16px;')
+    && s.includes('.st-nav[data-style="float"] .st-nav-b { min-height: 50px; }')
+    && s.includes('left: 22px; right: 22px;')
+    && s.includes('padding: 5px 6px; border-radius: 26px;')
+    && s.includes('min-height: 52px; border-radius: 22px;')
+    && s.includes('.st-nav[data-style="float"] .st-nav-b svg,')
+    && s.includes('width: 22px; height: 22px;')
+    && s.includes('min-height: 58px; padding: 4px 0;')));
+ok("H106 议题修复：wasm 取消不抛异步 Uncaught，更新域名拒绝降级且校验失败换源重试",
+  [tools, toolsGen].every((s) =>
+    s.includes('if (state.cancelled) return;')
+    && !/onProgress:\s*function\s*\(pct\)\s*\{[\s\S]{0,220}throw ce/.test(s))
+  && java.includes('body.contains("Uncaught Error: cancelled")')
+  && java.includes('private static final class HostNotAllowedException extends IOException')
+  && java.includes('if (isNetError(e) || e instanceof HostNotAllowedException)')
+  && java.includes('下载源校验不通过，换下一个: '));
+ok("H107 取消补发定时器按推理轮次隔离，重开新一轮不会被旧定时器误杀",
+  [tools, toolsGen].every((s) =>
+    s.includes('runSeq: 0,')
+    && s.includes('cancelTick: 0')
+    && s.includes('function clearCancelTick()')
+    && s.includes('var seq = state.runSeq;')
+    && s.includes('if (!state.busy || state.runSeq !== seq) { clearCancelTick(); return; }')
+    && (s.match(/state\.runSeq\+\+;/g) || []).length === 2));
+ok("H108 诊断同步以关闭修复基线判定重开，积压旧数据不顶开已修议题",
+  sync.includes('async function fixedVcOf(issue)')
+  && sync.includes('matchAll(/<!--\\s*diag-fixed-vc:(\\d+)\\s*-->/g)')
+  && sync.includes('plausibleVc(row.vc) > (await fixedVcOf(it) || vcOf(it.body))'));
+ok("H109 更新桥禁止版本降级、限制地址长度并无条件比对包内版本",
+  java.includes('if (expectCode <= 0 || expectCode > localCode + 5)')
+  && java.includes('url.length() > 8192')
+  && java.includes('ghUrl.length() > 8192')
+  && java.includes('if (!getPackageName().equals(ap.packageName) || apCode != expectCode)')
+  && java.includes('if (apkCodeOf(f) != code) return false;'));
+ok("H110 下载与清单白名单拒绝 userinfo，与外链白名单一致",
+  java.includes('|| u.getUserInfo() != null) return false;')
+  && /private static boolean allowedHost\(URL u\) \{\s*\/\*[\s\S]{0,400}u\.getUserInfo\(\) != null\) return false;/.test(java)
+  && /private static boolean isOfficialManifestUrl\(String url\) \{[\s\S]{0,260}u\.getUserInfo\(\) != null\) return false;/.test(java)
+  && java.includes('if (url.trim().isEmpty() || !allowedHost(resolveUrl(url))) return false;'));
+ok("H111 诊断同步表格字段与自动评论防标记注入，上报字段统一脱敏",
+  sync.includes('return safeFence(oneLine(s, max).replace(/\\|/g, "\\\\|")) || "-";')
+  && sync.includes('/^(再次出现|问题再次出现)[:：]/.test(b.trim())')
+  && diag.includes('o.put("tag", redact(clip(tag == null ? "-" : tag, 64)));')
+  && diag.includes('o.put("model", redact(clip((Build.MANUFACTURER + " " + Build.MODEL).trim(), 120)));')
+  && diag.includes('if (!cos.isEmpty()) o.put("cos", redact(clip(cos, 64)));'));
+ok("H112 白名单两端统一精确主机不放行子域，异常 versionCode 不顶开已修议题",
+  !java.includes('h.endsWith("." + host)')
+  && !java.includes('h.endsWith("." + ok)')
+  && desktopMain.includes('OPEN_HOSTS.some((host) => h === host)')
+  && sync.includes('function plausibleVc(v)')
+  && sync.includes('plausibleVc(row.vc) > (await fixedVcOf(it) || vcOf(it.body))'));
+ok("H113 历史照相册做：右上竖三点菜单含选择/视图/设置，视图级联沉浸与日期并持久保存",
+  [bundle, genHtml].every((s) =>
+    s.includes('id="st-hist-more"')
+    && !s.includes('id="st-hist-search"') && !s.includes('hist-search-bar')
+    && s.includes('width: 40px; height: 40px; padding: 0; border-radius: 50%;')
+    && s.includes('<circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/>')
+    && s.includes('id="st-hist-menu-pick"') && s.includes('id="st-hist-menu-view"')
+    && s.includes('id="st-hist-menu-set"') && s.includes('id="st-hist-submenu"')
+    && s.includes('>沉浸视图<') && s.includes('>日期视图<')
+    && s.includes('data-view="immerse"') && s.includes('data-view="date"')
+    && s.includes('histMenu.classList.add("is-sub")')
+    && s.includes('background: #2c2c2e;')
+    && s.includes('wow.upscale.histView')
+    && s.includes('.st-layer.is-hist-immerse')
+    && s.includes('function histDayOf(it)')
+    && s.includes('return tr("hist_day_fmt")')
+    && s.includes('.replace("{y}", String(d.getFullYear()))')
+    && s.includes('tr("hist_pick_cancel")'))
+  && bundle.includes('layer.classList.toggle("is-hist-immerse",'));
+ok("H114 长按历史缩略图直接进入多选并选中该项，抑制后续点击且屏蔽系统长按菜单",
+  [bundle, genHtml].every((s) =>
+    s.includes('function bindHistLongPress(cell, it)')
+    && s.includes('setTimeout(function () { timer = null; if (!moved) enterPick(); }, 500);')
+    && s.includes('cell.addEventListener("contextmenu"')
+    && s.includes('if (Date.now() - lastLongPressAt < 400) return;')
+    && s.includes('-webkit-touch-callout: none;')
+    && s.includes('pointer-events: none;')));
+ok("H115 历史大图底部在「保存」左侧增加图标「删除」，确认后删当前这张并刷新",
+  [bundle, genHtml].every((s) =>
+    s.includes('.tool-view-btn.is-icon {')
+    && s.includes('width: 44px; height: 44px; min-height: 44px; padding: 0;')
+    && s.includes('.tool-view-btn.is-del,\n.tool-view-btn.is-save,\n.tool-view-btn.is-x {')
+    && s.includes('background: #1f1f1f; color: #fff;')
+    && s.includes('border: 1px solid rgba(255, 255, 255, 0.16);')
+    && !s.includes('#9a989b')
+    && !s.includes('.tool-view-btn.is-del { background:')
+    && s.includes('id="tol-view-del" aria-label="删除" title="删除"')
+    && s.includes('id="tol-view-save" aria-label="保存" title="保存"')
+    && s.indexOf('id="tol-view-del"') < s.indexOf('id="tol-view-save"')
+    && s.includes('M9.6 9.4v6.1M12 9.4v6.1M14.4 9.4v6.1')
+    && s.includes('M7.8 10.4 12 14.8l4.2-4.4')
+    && !s.includes('id="tol-view-del">删除</button>')
+    && !s.includes('id="tol-view-save">保存</button>')
+    && s.includes('var viewDel = document.getElementById("tol-view-del");')
+    && s.includes('confirmAsk(tr("hist_del_one_title"), "", tr("delete_short"), tr("confirm_no"), true)')
+    && s.includes('#st-cf .st-dlg-p:empty { display: none; }')
+    && s.includes('.st-modal.is-bottom-confirm {')
+    && s.includes('display: grid; grid-template-columns: 1fr 1fr; gap: 12px;')
+    && s.includes('#st-cf.st-modal.is-bottom-confirm .st-dlg-p:empty + .st-dlg-btn { margin-top: 0; grid-row: 2; }')
+    && s.includes('#st-cf.st-modal.is-bottom-confirm .st-dlg-p:empty + .st-dlg-btn + .st-dlg-sub .st-dlg-link { grid-row: 2; }')
+    && s.includes('.st-modal.is-bottom-confirm .st-dlg-link { grid-column: 1; grid-row: 3; }')
+    && s.includes('.st-modal.is-bottom-confirm .st-dlg-btn { grid-column: 2; grid-row: 3; color: #e54535; }')
+    && s.includes('.st-modal.is-bottom-confirm .st-dlg-sub { display: contents; }')
+    && s.includes('cf.classList.remove("is-bottom-confirm");')
+    && s.includes('cf.classList.toggle("is-bottom-confirm", !!bottom);')
+    && s.includes('native("historyDelete", id);')
+    && s.includes('if (typeof loadHist === "function") loadHist();'))
+  && (i18n.match(/hist_del_one_title:/g) || []).length === 11);
+ok("H116 历史大图关闭按钮移至左上角，汉字改为叉号图标",
+  [bundle, genHtml].every((s) =>
+    s.includes('.tool-view-top { display: flex; justify-content: flex-start;')
+    && s.includes('.tool-view-btn.is-del,\n.tool-view-btn.is-save,\n.tool-view-btn.is-x {')
+    && s.includes('id="tol-view-x" aria-label="关闭" title="关闭"')
+    && s.includes('M6.5 6.5 17.5 17.5M17.5 6.5 6.5 17.5')
+    && !s.includes('id="tol-view-x">关闭</button>')));
+ok("H117 设置内二级功能页左上角显示返回键，主设置页与历史页保持隐藏",
+  [bundle, genHtml].every((s) =>
+    s.includes('.st-back {\n  display: none;')
+    && s.includes('#st-theme .st-back, #st-lang .st-back, #st-perf .st-back,')
+    && s.includes('#st-diag .st-back, #st-support .st-back, #st-thanks .st-back { display: flex; }')
+    && !s.includes('#st-main .st-back')
+    && !s.includes('#st-hist .st-back')));
+ok("H118 清缓存真正删掉 ncnn 临时大图，占用统计排除清不掉的待装包",
+  java.includes('if (!ncnnLive || !bridge.ncnnRunning) wipeNcnnCache(rfInCache ? rf : null);')
+  && java.includes('private void wipeNcnnCache(File rf)')
+  && java.includes('private static void wipeNcnnCacheTree(File dir, File keep)')
+  && java.includes('keep.getPath().startsWith(c.getPath() + File.separator)')
+  && java.includes('if (!isProtectedApk(u)) n += dirSize(u);'));
+ok("H119 清缓存只保留未交付 result.png 本身，同目录 mid*.png 一并删除，外部缓存口径一致",
+  java.includes('if (keepParent != null && c.equals(keepParent))')
+  && java.includes('for (File s : siblings) if (!keep.equals(s)) deleteTree(s);')
+  && java.includes('if ("update".equals(e.getName()))')
+  && (java.match(/if \(!isProtectedApk\(u\)\) n \+= dirSize\(u\);/g) || []).length === 2);
+ok("H120 历史页三点菜单与日期分组文案走多语言字典，11 语言逐条对齐",
+  [bundle, genHtml].every((s) =>
+    s.includes('tr("hist_pick_cancel")')
+    && s.includes('tr("hist_no_date")')
+    && s.includes('tr("hist_day_fmt")')
+    && s.includes('<span>沉浸视图</span>')
+    && s.includes('<span>日期视图</span>'))
+  && ["hist_menu_view", "hist_view_immerse", "hist_view_date",
+      "hist_pick_cancel", "hist_no_date", "hist_day_fmt"]
+      .every((k) => (i18n.match(new RegExp(k + ":", "g")) || []).length === 11));
+ok("H121 历史页点「视图」恢复父菜单显示，沉浸/日期视图选项可见",
+  [bundle, genHtml].every((s) => {
+    const i = s.indexOf("if (histMenuView && histSubmenu)");
+    const j = s.indexOf("if (histSubmenu) {", i);
+    const block = i >= 0 && j > i ? s.slice(i, j) : "";
+    return block.includes("closeHistMenu();")
+      && block.includes("histMenu.hidden = false;")
+      && block.includes("histSubmenu.hidden = false;")
+      && block.indexOf("closeHistMenu();") < block.indexOf("histMenu.hidden = false;");
+  }));
 
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(`回归断言: ${pass} 通过, ${fails.length} 失败`);

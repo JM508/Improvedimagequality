@@ -156,7 +156,7 @@ assert.ok(external.includes("https://github.com/JM508/Improvedimagequality"));
 assert.ok(!external.includes("https://example.com/"), "非白名单外站不应交给系统浏览器");
 const before = external.length;
 for (const bad of ["javascript:alert(1)", "file:///etc/passwd", "data:text/html,hi",
-                   "https://github.com@evil.example/"]) {
+                   "https://github.com@evil.example/", "https://evil.github.com/"]) {
   assert.equal(openHandler({ url: bad }).action, "deny", `危险地址应拒绝: ${bad}`);
 }
 assert.equal(external.length, before, "危险地址不应交给系统浏览器");

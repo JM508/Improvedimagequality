@@ -184,9 +184,9 @@ const SETTINGS_CSS = `
 }
 /* 普通悬浮：实心不透明白色圆角卡片，清晰实线边框，完全无磨砂 */
 .st-nav[data-style="float"] {
-  left: 14px; right: 14px;
-  bottom: calc(12px + var(--sab, env(safe-area-inset-bottom, 0px)));
-  padding: 4px 6px; border-radius: 18px;
+  left: 20px; right: 20px;
+  bottom: calc(14px + var(--sab, env(safe-area-inset-bottom, 0px)));
+  padding: 3px 5px; border-radius: 16px;
   background: var(--entry, #fff);
   border: 1.5px solid #cfd4dc;
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.10);
@@ -194,51 +194,57 @@ const SETTINGS_CSS = `
 html[data-theme="dark"] .st-nav[data-style="float"] {
   border-color: #3c424d;
 }
-/* 液态玻璃：半透明磨砂胶囊 + 内高光 + 底部彩光折射，与普通悬浮明显区分 */
-html[data-nav-style="liquid"] body {
-  background-image:
-    radial-gradient(58% 24% at 16% 100%, rgba(79, 140, 255, 0.30), transparent 72%),
-    radial-gradient(52% 22% at 84% 100%, rgba(168, 120, 255, 0.26), transparent 70%),
-    radial-gradient(46% 20% at 50% 100%, rgba(64, 200, 190, 0.18), transparent 72%);
-  background-attachment: fixed;
-}
-html[data-theme="dark"][data-nav-style="liquid"] body {
-  background-image:
-    radial-gradient(58% 24% at 16% 100%, rgba(79, 140, 255, 0.28), transparent 72%),
-    radial-gradient(52% 22% at 84% 100%, rgba(168, 120, 255, 0.24), transparent 70%);
-}
-/* 设置/历史层是 fixed 全屏容器，不透明底色会整块盖住 body 的底部柔光；
-   两层同步加同一组光晕，液态玻璃在设置与历史页也有内容可折射，
-   不会退化成「普通悬浮」的样子。 */
-html[data-nav-style="liquid"] .st-layer {
-  background-image:
-    radial-gradient(58% 24% at 16% 100%, rgba(79, 140, 255, 0.30), transparent 72%),
-    radial-gradient(52% 22% at 84% 100%, rgba(168, 120, 255, 0.26), transparent 70%),
-    radial-gradient(46% 20% at 50% 100%, rgba(64, 200, 190, 0.18), transparent 72%);
-  background-attachment: fixed;
-}
-html[data-theme="dark"][data-nav-style="liquid"] .st-layer {
-  background-image:
-    radial-gradient(58% 24% at 16% 100%, rgba(79, 140, 255, 0.28), transparent 72%),
-    radial-gradient(52% 22% at 84% 100%, rgba(168, 120, 255, 0.24), transparent 70%);
-}
+/* 两款悬浮导航统一收紧：图标 22px、按钮更矮、间距更紧，视觉更轻巧 */
+.st-nav[data-style="float"] .st-nav-b,
+.st-nav[data-style="liquid"] .st-nav-b { font-size: 11px; gap: 2px; padding: 3px 0; }
+.st-nav[data-style="float"] .st-nav-b svg,
+.st-nav[data-style="liquid"] .st-nav-b svg { width: 22px; height: 22px; }
+.st-nav[data-style="float"] .st-nav-b { min-height: 50px; }
+/* 液态玻璃（仿系统级液态玻璃）：极低 alpha 强模糊透出底层内容，
+   彩光只限定在胶囊自身内部，绝不染到页面与导航栏以外的空白区域；
+   选中项再叠一枚独立高亮胶囊，与普通悬浮彻底区分。 */
 .st-nav[data-style="liquid"] {
-  left: 10px; right: 10px;
-  bottom: calc(8px + var(--sab, env(safe-area-inset-bottom, 0px)));
-  padding: 4px 6px; border-radius: 26px;
-  background: rgba(255, 255, 255, 0.58);
-  -webkit-backdrop-filter: blur(24px) saturate(200%);
-  backdrop-filter: blur(24px) saturate(200%);
-  border: 1px solid rgba(255, 255, 255, 0.72);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14),
-              inset 0 1px 0 rgba(255, 255, 255, 0.85),
-              inset 0 -1px 0 rgba(0, 0, 0, 0.04);
+  left: 22px; right: 22px;
+  bottom: calc(12px + var(--sab, env(safe-area-inset-bottom, 0px)));
+  padding: 5px 6px; border-radius: 26px;
+  background: rgba(255, 255, 255, 0.16);
+  background-image: linear-gradient(110deg, rgba(79, 140, 255, 0.10), rgba(168, 120, 255, 0.08) 52%, rgba(64, 200, 190, 0.07));
+  -webkit-backdrop-filter: blur(34px) saturate(190%);
+  backdrop-filter: blur(34px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.52);
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.10),
+              inset 0 1px 0 rgba(255, 255, 255, 0.90),
+              inset 0 -1px 0 rgba(255, 255, 255, 0.28);
+}
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme]) .st-nav[data-style="liquid"] {
+    background: rgba(30, 34, 44, 0.18);
+    background-image: linear-gradient(110deg, rgba(79, 140, 255, 0.08), rgba(168, 120, 255, 0.07) 52%, rgba(64, 200, 190, 0.05));
+    border-color: rgba(255, 255, 255, 0.16);
+    box-shadow: 0 10px 32px rgba(0, 0, 0, 0.42),
+                inset 0 1px 0 rgba(255, 255, 255, 0.20);
+  }
 }
 html[data-theme="dark"] .st-nav[data-style="liquid"] {
-  background: rgba(30, 34, 44, 0.56);
-  border-color: rgba(255, 255, 255, 0.26);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.36),
-              inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  background: rgba(30, 34, 44, 0.18);
+  background-image: linear-gradient(110deg, rgba(79, 140, 255, 0.08), rgba(168, 120, 255, 0.07) 52%, rgba(64, 200, 190, 0.05));
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.42),
+              inset 0 1px 0 rgba(255, 255, 255, 0.20);
+}
+/* 选中项独立高亮胶囊：比玻璃底更实，像浮在液态玻璃上的一枚磨砂圆片 */
+.st-nav[data-style="liquid"] .st-nav-b {
+  min-height: 52px; border-radius: 22px;
+  transition: color 0.16s ease, background 0.2s ease;
+}
+.st-nav[data-style="liquid"] .st-nav-b.is-on {
+  background: rgba(255, 255, 255, 0.50);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88),
+              0 2px 8px rgba(0, 0, 0, 0.06);
+}
+html[data-theme="dark"] .st-nav[data-style="liquid"] .st-nav-b.is-on {
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 
 /* 外观页「导航栏样式」：与设置卡片同款白底圆角行 + 白色圆角下拉菜单，选中项打勾 */
@@ -287,19 +293,42 @@ html[data-theme="dark"] .st-nav[data-style="liquid"] {
 .st-page { width: 100%; max-width: 560px; margin: 0 auto; }
 .st-page[hidden] { display: none; }
 
-/* 标题栏：标题靠左上角，去掉返回按钮；系统返回键与导航栏负责切页。 */
+/* 标题栏：主设置页与历史页靠系统返回键 / 底部导航切页，标题靠左上角；
+   设置内二级页（主题、语言、性能、诊断、支持、致谢）显示左上角返回键。
+   磨砂层严格收在标题栏高度内，并用 mask 在底边 16px 平滑归零：
+   既始终能透出模糊的字，又不向下探出遮住设置里可点开的功能行，也没有硬横杠。 */
 .st-bar {
   position: sticky; top: 0; z-index: 3;
   display: flex; align-items: center;
-  height: calc(52px + max(0px, calc(var(--sat, env(safe-area-inset-top, 0px)) - 8px)));
+  --bar-h: calc(52px + max(0px, calc(var(--sat, env(safe-area-inset-top, 0px)) - 8px)));
+  height: var(--bar-h);
   padding: max(0px, calc(var(--sat, env(safe-area-inset-top, 0px)) - 8px)) 16px 0;
-  background: var(--page, #f3f4f6);
+  background: transparent;
+}
+.st-bar::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 0;
+  height: var(--bar-h);
+  background: var(--bar-bg, rgba(255, 255, 255, 0.26));
+  -webkit-backdrop-filter: blur(var(--bar-blur, 30px)) saturate(190%);
+  backdrop-filter: blur(var(--bar-blur, 30px)) saturate(190%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(var(--bar-h) - 16px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 calc(var(--bar-h) - 16px), transparent 100%);
+  pointer-events: none; z-index: -1;
 }
 .st-title {
   flex: 1 1 auto; min-width: 0; margin: 0; text-align: left;
   font-size: 20px; font-weight: 700; letter-spacing: 0.02em;
 }
-.st-back { display: none; }
+.st-back {
+  display: none; flex: 0 0 auto; align-items: center; justify-content: center;
+  width: 44px; height: 44px; padding: 0;
+  color: var(--text, #1a1c1f);
+  background: transparent; border: 0; border-radius: 12px;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.st-back:active { background: rgba(127, 127, 127, 0.14); }
+#st-theme .st-back, #st-lang .st-back, #st-perf .st-back,
+#st-diag .st-back, #st-support .st-back, #st-thanks .st-back { display: flex; }
 
 .st-body { padding: 2px 16px 0; }
 .st-group {
@@ -605,6 +634,45 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
 .st-dlg-speed[hidden] { display: none; }
 /* 确认弹窗没有备注那一行，正文自己把下边距撑开 */
 #st-cf .st-dlg-p { margin-bottom: 18px; }
+#st-cf .st-dlg-p:empty { display: none; }
+#st-cf .st-dlg-p:empty + .st-dlg-btn { margin-top: 14px; }
+/* 单张删除确认：底部悬浮大圆角卡片，取消 / 删除 并排胶囊（深浅色随主题） */
+.st-modal.is-bottom-confirm {
+  align-items: flex-end;
+  padding: 16px 16px calc(var(--sab, env(safe-area-inset-bottom, 0px)) + 36px);
+}
+.st-modal.is-bottom-confirm .st-dlg {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+  width: 100%; max-width: none;
+  padding: 26px 20px 20px; border-radius: 30px;
+  background: var(--entry, #fff);
+  animation: st-up 0.22s cubic-bezier(0.22, 0.8, 0.24, 1);
+}
+.st-modal.is-bottom-confirm .st-dlg-h,
+.st-modal.is-bottom-confirm .st-dlg-p { grid-column: 1 / -1; }
+.st-modal.is-bottom-confirm .st-dlg-h {
+  grid-row: 1; margin: 0; font-size: 23px; line-height: 1.3;
+  color: var(--text, #1a1c1f);
+}
+.st-modal.is-bottom-confirm .st-dlg-p { grid-row: 2; }
+#st-cf.st-modal.is-bottom-confirm .st-dlg-p { margin-bottom: 2px; }
+#st-cf.st-modal.is-bottom-confirm .st-dlg-p:empty + .st-dlg-btn { margin-top: 0; grid-row: 2; }
+#st-cf.st-modal.is-bottom-confirm .st-dlg-p:empty + .st-dlg-btn + .st-dlg-sub .st-dlg-link { grid-row: 2; }
+.st-modal.is-bottom-confirm .st-dlg-sub { display: contents; }
+.st-modal.is-bottom-confirm .st-dlg-link,
+.st-modal.is-bottom-confirm .st-dlg-btn {
+  width: auto; min-width: 0; min-height: 54px; padding: 0 12px;
+  font-size: 18px; font-weight: 600;
+  color: var(--text, #1a1c1f);
+  background: var(--tertiary, #f2f3f5);
+  border-radius: 999px;
+}
+.st-modal.is-bottom-confirm .st-dlg-link { grid-column: 1; grid-row: 3; }
+.st-modal.is-bottom-confirm .st-dlg-btn { grid-column: 2; grid-row: 3; color: #e54535; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .st-modal.is-bottom-confirm .st-dlg-btn { color: #ff5b4d; }
+}
+:root[data-theme="dark"] .st-modal.is-bottom-confirm .st-dlg-btn { color: #ff5b4d; }
 .st-dlg-prog { margin: 4px 0 16px; }
 .st-dlg-prog[hidden] { display: none; }
 .st-dlg-track {
@@ -769,11 +837,14 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
 }
 .st-sup-note p { margin: 0; }
 .st-sup-note svg { flex: 0 0 auto; margin-top: 2px; color: var(--accent, #0a84ff); }
-/* ══ 历史记录（设置里的二级页）══ */
-/* 右侧文字按钮（选择 / 清空）需要 auto 列，否则 44px 装不下两个汉字会竖排 */
+/* ══ 历史记录（相册式：圆形搜索 / 竖三点菜单 + 沉浸视图 / 日期视图）══ */
+/* 右侧文字按钮（清空）需要 auto 列，否则 44px 装不下两个汉字会竖排；
+   历史页右上角留给圆形按钮，文字选择按钮收进三点菜单 */
 #st-hist .st-bar, #st-diag .st-bar, #st-support .st-bar, #st-thanks .st-bar {
   grid-template-columns: 44px 1fr auto; padding-right: 12px;
 }
+#st-hist .st-bar { padding-right: 62px; }
+#st-hist .st-hist-pick { display: none; }
 .st-hist-pick, .st-bar-link {
   justify-self: end; min-height: 36px; padding: 0 10px;
   font: inherit; font-size: 14px; color: var(--primary, #4f8cff);
@@ -788,8 +859,13 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
   position: relative; padding: 0; overflow: hidden; aspect-ratio: 1 / 1;
   background: var(--tertiary, #ececec); border: 0; border-radius: 12px;
   cursor: pointer; -webkit-tap-highlight-color: transparent;
+  /* 长按由脚本接管进多选，不弹系统图片菜单、不选中缩略图文字 */
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
 }
-.tool-hist-cell img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.tool-hist-cell img {
+  display: block; width: 100%; height: 100%; object-fit: cover;
+  -webkit-user-drag: none; pointer-events: none;
+}
 /* 缩略图重建失败时不要留空白格：给个可辨认的占位，点击仍可打开大图 */
 .tool-hist-cell.is-nothumb::before {
   content: "?"; position: absolute; inset: 0;
@@ -834,10 +910,86 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
 }
 .st-hist-del:disabled { opacity: 0.45; cursor: default; }
 
+/* 相册式右上角圆形竖排三点按钮，两款视图共用 */
+.hist-float-acts {
+  position: fixed; z-index: 86;
+  top: calc(var(--sat, env(safe-area-inset-top, 0px)) + 10px); right: 12px;
+  display: flex; gap: 10px;
+}
+.hist-float-acts[hidden] { display: none; }
+.hist-circle-btn {
+  display: flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px; padding: 0; border-radius: 50%;
+  background: rgba(44, 44, 46, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #fff; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.hist-circle-btn:active { background: rgba(64, 64, 68, 0.96); }
+.hist-circle-btn svg { width: 20px; height: 20px; }
+.hist-more-btn svg { width: 16px; height: 16px; fill: currentColor; }
+/* 深色圆角菜单，像手机相册：选择 / 视图 / 设置；点「视图」叠出二级菜单 */
+.hist-menu {
+  position: fixed; z-index: 92;
+  right: 12px; top: calc(var(--sat, env(safe-area-inset-top, 0px)) + 58px);
+  width: 244px; padding: 8px 0;
+  border-radius: 28px;
+  background: rgba(44, 44, 46, 0.97);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.38);
+  color: #fff;
+}
+.hist-menu[hidden], .hist-submenu[hidden] { display: none; }
+.hist-menu-b {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; min-height: 62px; padding: 0 24px;
+  font: inherit; font-size: 23px; font-weight: 400; text-align: left;
+  color: #fff; background: transparent; border: 0;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.hist-menu-b:active { background: rgba(255, 255, 255, 0.08); }
+/* 二级菜单展开时，主菜单文字退暗让位，与系统相册的层叠观感一致 */
+.hist-menu.is-sub > .hist-menu-b { opacity: 0.28; }
+.hist-menu-chev, .hist-menu-tick { flex: 0 0 auto; width: 24px; height: 24px; }
+.hist-menu-chev { color: rgba(255, 255, 255, 0.72); }
+.hist-menu-tick { visibility: hidden; }
+.hist-menu-b[aria-checked="true"] .hist-menu-tick { visibility: visible; }
+.hist-submenu {
+  position: absolute; left: -10px; right: -10px; top: 70px;
+  padding: 6px 0; border-radius: 26px;
+  /* 完全不透明，避免主菜单「视图 / 设置」透出与选项文字叠影 */
+  background: #2c2c2e;
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.46);
+  animation: st-pop 0.18s ease-out;
+}
+/* 日期分组标题与分组网格 */
+.hist-day {
+  margin: 14px 4px 6px; font-size: 15px; font-weight: 600;
+  color: var(--secondary, #8e8e93);
+}
+.hist-groups .tool-hist-grid { gap: 8px; padding-top: 0; }
+/* 沉浸视图：纯黑底、全屏贴边网格、大号白色日期标题，隐藏标题栏与底部导航 */
+.st-layer.is-hist-immerse { background: #000; }
+.st-layer.is-hist-immerse #st-hist .st-bar { display: none; }
+.st-layer.is-hist-immerse #st-hist .st-body {
+  padding: calc(var(--sat, env(safe-area-inset-top, 0px)) + 58px) 0 0;
+}
+.st-layer.is-hist-immerse .hist-day {
+  margin: 18px 14px 8px; font-size: 28px; font-weight: 700;
+  letter-spacing: 0.01em; color: #fff;
+}
+.st-layer.is-hist-immerse .hist-groups .tool-hist-grid { gap: 2px; }
+.st-layer.is-hist-immerse .tool-hist-cell { border-radius: 2px; background: #1c1c1e; }
+.st-layer.is-hist-immerse .tool-hist-cap { display: none; }
+.st-layer.is-hist-immerse .tool-hist-empty { color: rgba(255, 255, 255, 0.55); }
+.st-layer.is-hist-immerse .st-hist-actions {
+  background: linear-gradient(to top, #000 55%, transparent);
+}
+
 /* 查看大图：整层盖住，顶部与底部让开系统栏 */
 .tool-view { position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; background: rgba(8, 10, 14, 0.975); }
 .tool-view[hidden] { display: none; }
-.tool-view-top { display: flex; justify-content: flex-end; padding: calc(var(--sat, env(safe-area-inset-top, 0px)) + 8px) 12px 8px; }
+.tool-view-top { display: flex; justify-content: flex-start; padding: calc(var(--sat, env(safe-area-inset-top, 0px)) + 8px) 12px 8px; }
 .tool-view-img { flex: 1 1 auto; width: 100%; min-height: 0; object-fit: contain; }
 .tool-view-bar {
   display: flex; align-items: center; gap: 10px;
@@ -855,7 +1007,23 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
   border: 1px solid rgba(255, 255, 255, 0.28); border-radius: 999px;
   cursor: pointer; -webkit-tap-highlight-color: transparent;
 }
-.tool-view-btn.is-save { background: var(--primary, #4f8cff); border-color: transparent; }
+/* 保存 / 删除改为圆角方图标按钮：照系统相册样式，深色垃圾桶 + 灰紫下载箭头 */
+.tool-view-btn.is-icon {
+  display: flex; align-items: center; justify-content: center;
+  width: 44px; height: 44px; min-height: 44px; padding: 0;
+  border: 0; border-radius: 13px;
+}
+.tool-view-btn.is-icon svg { width: 28px; height: 28px; }
+/* 关闭 / 删除 / 保存统一深灰底 + 细描边：贴合深色大图查看器，不刺眼 */
+.tool-view-btn.is-del,
+.tool-view-btn.is-save,
+.tool-view-btn.is-x {
+  background: #1f1f1f; color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+.tool-view-btn.is-del:active,
+.tool-view-btn.is-save:active,
+.tool-view-btn.is-x:active { background: #343434; }
 
 .st-sup-thanks {
   margin: 18px 0 0; text-align: center;
@@ -1250,7 +1418,7 @@ const ONBOARDING_HTML = `
 /* 历史记录页：设置里的二级页，从通用设置点进来。
    数据仍由原生存一份，站点版没有这套东西（没有原生存储），整块由脚本判断能力后显示。 */
 const HISTORY_HTML = `
-  <section class="st-page" id="st-hist" hidden>
+  <section class="st-page" id="st-hist" hidden data-hist-view="immerse">
     <header class="st-bar">
       <button type="button" class="st-back" id="st-hist-back" aria-label="返回">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
@@ -1260,8 +1428,39 @@ const HISTORY_HTML = `
       <h2 class="st-title">历史记录</h2>
       <button type="button" class="st-hist-pick" id="st-hist-pick">选择</button>
     </header>
+    <div class="hist-float-acts" id="st-hist-acts">
+      <button type="button" class="hist-circle-btn hist-more-btn" id="st-hist-more" aria-label="更多选项" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/>
+        </svg>
+      </button>
+    </div>
+    <div class="hist-menu" id="st-hist-menu" hidden>
+      <button type="button" class="hist-menu-b" id="st-hist-menu-pick">选择</button>
+      <button type="button" class="hist-menu-b" id="st-hist-menu-view" aria-expanded="false">
+        <span>视图</span>
+        <svg class="hist-menu-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
+             aria-hidden="true" focusable="false"><path d="M7 10l5-5 5 5M7 14l5 5 5-5"/></svg>
+      </button>
+      <button type="button" class="hist-menu-b" id="st-hist-menu-set">设置</button>
+      <div class="hist-submenu" id="st-hist-submenu" hidden>
+        <button type="button" class="hist-menu-b" data-view="immerse" aria-checked="true">
+          <span>沉浸视图</span>
+          <svg class="hist-menu-tick" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"
+               aria-hidden="true" focusable="false"><path d="M4 12.5 9.5 18 20 6.5"/></svg>
+        </button>
+        <button type="button" class="hist-menu-b" data-view="date" aria-checked="false">
+          <span>日期视图</span>
+          <svg class="hist-menu-tick" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"
+               aria-hidden="true" focusable="false"><path d="M4 12.5 9.5 18 20 6.5"/></svg>
+        </button>
+      </div>
+    </div>
     <div class="st-body">
-      <div class="tool-hist-grid" id="tol-hist-grid"></div>
+      <div class="hist-groups" id="tol-hist-grid"></div>
       <p class="tool-hist-empty" id="tol-hist-empty">还没有记录，算过的图会留在这里</p>
     </div>
     <div class="st-hist-actions" id="st-hist-actions" hidden>
@@ -1272,12 +1471,33 @@ const HISTORY_HTML = `
 const HISTORY_VIEW = `
 <div class="tool-view" id="tol-view" hidden>
   <div class="tool-view-top">
-    <button type="button" class="tool-view-btn" id="tol-view-x">关闭</button>
+    <button type="button" class="tool-view-btn is-icon is-x" id="tol-view-x" aria-label="关闭" title="关闭">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+           stroke-linecap="round" aria-hidden="true" focusable="false">
+        <path d="M6.5 6.5 17.5 17.5M17.5 6.5 6.5 17.5"/>
+      </svg>
+    </button>
   </div>
   <img class="tool-view-img" id="tol-view-img" alt="历史记录中的图片">
   <div class="tool-view-bar">
     <span class="tool-view-meta" id="tol-view-meta"></span>
-    <button type="button" class="tool-view-btn is-save" id="tol-view-save">保存</button>
+    <button type="button" class="tool-view-btn is-icon is-del" id="tol-view-del" aria-label="删除" title="删除">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+        <path d="M9.2 5.2V4.1a1.2 1.2 0 0 1 1.2-1.2h3.2a1.2 1.2 0 0 1 1.2 1.2v1.1"/>
+        <path d="M4.2 5.2h15.6"/>
+        <path d="M6.1 5.2l.8 12.8a2.2 2.2 0 0 0 2.2 2.1h5.8a2.2 2.2 0 0 0 2.2-2.1l.8-12.8"/>
+        <path d="M9.6 9.4v6.1M12 9.4v6.1M14.4 9.4v6.1"/>
+      </svg>
+    </button>
+    <button type="button" class="tool-view-btn is-icon is-save" id="tol-view-save" aria-label="保存" title="保存">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+        <path d="M12 4.2v10.6"/>
+        <path d="M7.8 10.4 12 14.8l4.2-4.4"/>
+        <path d="M4.6 19.6h14.8"/>
+      </svg>
+    </button>
   </div>
 </div>`;
 
@@ -1300,7 +1520,7 @@ const SETTINGS_HTML = (aboutList) => `
             <span>主题与外观</span>
             <span class="st-row-s">主题色、深色模式与导航栏样式</span>
           </span>
-          <span class="st-row-v" id="st-theme-val">浅色</span>
+          <span class="st-row-v" id="st-theme-val" hidden>浅色</span>
           <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
                stroke="currentColor" stroke-width="2" stroke-linecap="round"
                stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
@@ -1988,8 +2208,7 @@ const SETTINGS_JS = `
       segs[i].setAttribute("aria-checked",
         segs[i].getAttribute("data-mode") === mode ? "true" : "false");
     }
-    var val = document.getElementById("st-theme-val");
-    if (val) val.textContent = mode === "follow" ? tr("follow_system") : (mode === "dark" ? tr("dark") : tr("light"));
+    /* 设置列表右侧不回显当前深浅值（主题与外观页内三选一仍标明选中态） */
   }
   /* 深浅切换后重新取色：浅深两套色板一起拿回来，按当前深浅选一套铺上。
      跟在 syncBars 后面，原生才知道新深浅。 */
@@ -2130,7 +2349,9 @@ const SETTINGS_JS = `
     if (!nav) return;
     var cur = steps[steps.length - 1];
     var sub = !layer.hidden && cur !== "main" && cur !== "hist";
-    nav.hidden = sub || (!!picking && !layer.hidden && cur === "hist");
+    /* 相册沉浸视图占满全屏，与多选模式一样收起底部导航 */
+    var immerse = pageHist && pageHist.getAttribute("data-hist-view") === "immerse";
+    nav.hidden = sub || (!layer.hidden && cur === "hist" && (!!picking || !!immerse));
   }
   function resetShowPages(name) {
     pageMain.hidden = name !== "main";
@@ -2147,6 +2368,7 @@ const SETTINGS_JS = `
        否则下次再进主题页下拉还停在展开状态 */
     closeNavPop();
     resetShowPages(name);
+    if (typeof syncHistViewClass === "function") syncHistViewClass(name);
     layer.scrollTop = 0;
     markNav(name === "hist" ? "hist" : "set");
     if (name === "support") supOnShow();
@@ -2200,6 +2422,7 @@ const SETTINGS_JS = `
       /* 收层时把二级页一并复位，避免关层后 DOM 里功能主页与历史页
          同时处于未隐藏状态（再次进层或回调触发时状态错乱） */
       resetShowPages("main");
+      if (layer) layer.classList.remove("is-hist-immerse");
       if (typeof resetHistPick === "function") resetHistPick();
       markNav("home");
       syncNavHidden();
@@ -2836,7 +3059,8 @@ const SETTINGS_JS = `
     };
     var freed = native("clearCache");
     if (freed !== null && freed !== undefined) {
-      setTimeout(function () { done(Number(freed) || 0); }, 80);
+      /* 立即刷新占用数字，避免延时期间 WebView 重建缓存让读数回升 */
+      done(Number(freed) || 0);
       return;
     }
     /* 网页和桌面：只清 CacheStorage，设置和历史都留着 */
@@ -3433,11 +3657,12 @@ const SETTINGS_JS = `
   function closeCf(ok) {
     if (!cf || cf.hidden) return;
     cf.hidden = true;
+    cf.classList.remove("is-bottom-confirm");
     var cb = cfDone;
     cfDone = null;
     if (cb) cb(!!ok);
   }
-  function confirmAsk(title, msg, okText, noText) {
+  function confirmAsk(title, msg, okText, noText, bottom) {
     return new Promise(function (resolve) {
       if (!cf) { resolve(false); return; }
       if (cfDone) {
@@ -3451,6 +3676,7 @@ const SETTINGS_JS = `
       document.getElementById("st-cf-p").textContent = msg || "";
       document.getElementById("st-cf-ok").textContent = okText || "确定";
       document.getElementById("st-cf-no").textContent = noText || "取消";
+      cf.classList.toggle("is-bottom-confirm", !!bottom);
       cfDone = resolve;
       cf.hidden = false;
     });
@@ -3870,12 +4096,20 @@ const SETTINGS_JS = `
 
   /* ── 历史记录 ─────────────────────────────────────────
      算完一张图，tools.js 会回调 __wowHistoryAdd（站点没有原生存储，不定义就跳过）。
-     列表由底部导航栏「历史」直达，右上角进选择模式可批量删除。 */
+     列表由底部导航栏「历史」直达，照手机相册做：右上角只有竖三点菜单，
+     菜单里「选择」进多选、「视图」切沉浸视图 / 日期视图、「设置」回设置页。 */
+  var histPage = document.getElementById("st-hist");
   var histGrid = document.getElementById("tol-hist-grid");
   var histEmpty = document.getElementById("tol-hist-empty");
   var histPick = document.getElementById("st-hist-pick");
   var histActions = document.getElementById("st-hist-actions");
   var histDel = document.getElementById("st-hist-del");
+  var histMore = document.getElementById("st-hist-more");
+  var histMenu = document.getElementById("st-hist-menu");
+  var histSubmenu = document.getElementById("st-hist-submenu");
+  var histMenuPick = document.getElementById("st-hist-menu-pick");
+  var histMenuView = document.getElementById("st-hist-menu-view");
+  var histMenuSet = document.getElementById("st-hist-menu-set");
   var viewBox = document.getElementById("tol-view");
   var viewImg = document.getElementById("tol-view-img");
   var viewMeta = document.getElementById("tol-view-meta");
@@ -3884,6 +4118,12 @@ const SETTINGS_JS = `
   var picking = false;
   var picked = Object.create(null);
   var histList = [];
+  var histView = "immerse";
+  var lastLongPressAt = 0;
+  try {
+    var savedView = localStorage.getItem("wow.upscale.histView");
+    if (savedView === "immerse" || savedView === "date") histView = savedView;
+  } catch (e) {}
 
   function canHist() {
     return !!(window.WowNative && typeof window.WowNative.historyList === "function");
@@ -3917,6 +4157,7 @@ const SETTINGS_JS = `
 
   function syncPickUi() {
     if (histPick) histPick.textContent = picking ? tr("cancel") : tr("pick_short");
+    if (histMenuPick) histMenuPick.textContent = picking ? tr("hist_pick_cancel") : tr("pick_short");
     if (histActions) histActions.hidden = !picking;
     if (histDel) {
       var n = 0;
@@ -3932,6 +4173,7 @@ const SETTINGS_JS = `
   function resetHistPick() {
     picking = false;
     picked = Object.create(null);
+    closeHistMenu();
     if (histGrid) {
       var cells = histGrid.querySelectorAll(".tool-hist-cell");
       for (var i = 0; i < cells.length; i++) {
@@ -3942,42 +4184,146 @@ const SETTINGS_JS = `
     syncPickUi();
   }
 
+  /* 按本地日期分组，最新一天在最前；日期标题按当前语言格式写（中文「2027年1月2日」） */
+  function histDayOf(it) {
+    if (!it || !it.ts) return tr("hist_no_date");
+    var d = new Date(it.ts);
+    return tr("hist_day_fmt")
+      .replace("{y}", String(d.getFullYear()))
+      .replace("{m}", String(d.getMonth() + 1))
+      .replace("{d}", String(d.getDate()));
+  }
+
+  function syncHistViewClass(cur) {
+    if (layer) layer.classList.toggle("is-hist-immerse",
+      cur === "hist" && histView === "immerse");
+  }
+
+  function applyHistView(v) {
+    histView = v === "date" ? "date" : "immerse";
+    try { localStorage.setItem("wow.upscale.histView", histView); } catch (e) {}
+    if (histPage) histPage.setAttribute("data-hist-view", histView);
+    if (histSubmenu) {
+      var opts = histSubmenu.querySelectorAll(".hist-menu-b");
+      for (var i = 0; i < opts.length; i++) {
+        opts[i].setAttribute("aria-checked",
+          opts[i].getAttribute("data-view") === histView ? "true" : "false");
+      }
+    }
+    syncHistViewClass(steps[steps.length - 1]);
+    syncNavHidden();
+  }
+
+  function closeHistMenu() {
+    if (histMenu) { histMenu.hidden = true; histMenu.classList.remove("is-sub"); }
+    if (histSubmenu) histSubmenu.hidden = true;
+    if (histMenuView) histMenuView.setAttribute("aria-expanded", "false");
+    if (histMore) histMore.setAttribute("aria-expanded", "false");
+  }
+
+  /* 长按缩略图直接进入多选并选中这一张，跟手机相册一致；
+     触发后抑制紧随的 click，避免又打开大图。滚动时 touchmove 取消长按。 */
+  function bindHistLongPress(cell, it) {
+    var timer = null;
+    var moved = false;
+    function enterPick() {
+      if (!picking) {
+        picking = true;
+        picked = Object.create(null);
+        var cells = histGrid ? histGrid.querySelectorAll(".tool-hist-cell") : [];
+        for (var i = 0; i < cells.length; i++) {
+          cells[i].classList.remove("is-sel");
+          cells[i].setAttribute("aria-label", tr("hist_pick_aria"));
+        }
+      }
+      picked[it.id] = true;
+      cell.classList.add("is-sel");
+      cell.setAttribute("aria-label", tr("hist_pick_aria"));
+      lastLongPressAt = Date.now();
+      try { if (navigator.vibrate) navigator.vibrate(15); } catch (e) {}
+      syncPickUi();
+    }
+    function start() {
+      moved = false;
+      cancel();
+      timer = setTimeout(function () { timer = null; if (!moved) enterPick(); }, 500);
+    }
+    function cancel() {
+      if (timer) { clearTimeout(timer); timer = null; }
+    }
+    cell.addEventListener("touchstart", start, { passive: true });
+    cell.addEventListener("touchmove", function () { moved = true; cancel(); }, { passive: true });
+    cell.addEventListener("touchend", cancel);
+    cell.addEventListener("touchcancel", cancel);
+    cell.addEventListener("mousedown", start);
+    cell.addEventListener("mouseup", cancel);
+    cell.addEventListener("mouseleave", cancel);
+    cell.addEventListener("contextmenu", function (e) {
+      e.preventDefault();
+      cancel();
+      enterPick();
+    });
+  }
+
   function renderHist(list) {
     if (!histGrid) return;
-    histList = list;
+    histList = list || [];
     histGrid.innerHTML = "";
-    histEmpty.hidden = list.length > 0;
-    for (var i = 0; i < list.length; i++) {
-      (function (it) {
-        var cell = document.createElement("button");
-        cell.type = "button";
-        cell.className = "tool-hist-cell" + (picked[it.id] ? " is-sel" : "")
-            + (!it.thumb ? " is-nothumb" : "");
-        cell.setAttribute("aria-label", tr(picking ? "hist_pick_aria" : "hist_view_aria"));
-        var im = document.createElement("img");
-        im.alt = "";
-        im.loading = "lazy";
-        if (it.thumb) im.src = it.thumb;
-        cell.appendChild(im);
-        var cap = document.createElement("span");
-        cap.className = "tool-hist-cap";
-        cap.textContent = histCap(it);
-        cell.appendChild(cap);
-        var tick = document.createElement("span");
-        tick.className = "tool-hist-tick";
-        cell.appendChild(tick);
-        cell.addEventListener("click", function () {
-          if (picking) {
-            if (picked[it.id]) delete picked[it.id];
-            else picked[it.id] = true;
-            cell.classList.toggle("is-sel", !!picked[it.id]);
-            syncPickUi();
-          } else {
-            openView(it.id, it);
-          }
-        });
-        histGrid.appendChild(cell);
-      })(list[i]);
+    if (histEmpty) histEmpty.hidden = histList.length > 0;
+    var shown = histList.slice().sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
+    var groups = [];
+    var byDay = Object.create(null);
+    for (var n = 0; n < shown.length; n++) {
+      var day = histDayOf(shown[n]);
+      if (!byDay[day]) { byDay[day] = []; groups.push(day); }
+      byDay[day].push(shown[n]);
+    }
+    for (var g = 0; g < groups.length; g++) {
+      var wrap = document.createElement("div");
+      wrap.className = "hist-group";
+      var heading = document.createElement("div");
+      heading.className = "hist-day";
+      heading.textContent = groups[g];
+      wrap.appendChild(heading);
+      var grid = document.createElement("div");
+      grid.className = "tool-hist-grid";
+      var items = byDay[groups[g]];
+      for (var i = 0; i < items.length; i++) {
+        (function (it) {
+          var cell = document.createElement("button");
+          cell.type = "button";
+          cell.className = "tool-hist-cell" + (picked[it.id] ? " is-sel" : "")
+              + (!it.thumb ? " is-nothumb" : "");
+          cell.setAttribute("aria-label", tr(picking ? "hist_pick_aria" : "hist_view_aria"));
+          var im = document.createElement("img");
+          im.alt = "";
+          im.loading = "lazy";
+          if (it.thumb) im.src = it.thumb;
+          cell.appendChild(im);
+          var cap = document.createElement("span");
+          cap.className = "tool-hist-cap";
+          cap.textContent = histCap(it);
+          cell.appendChild(cap);
+          var tick = document.createElement("span");
+          tick.className = "tool-hist-tick";
+          cell.appendChild(tick);
+          bindHistLongPress(cell, it);
+          cell.addEventListener("click", function () {
+            if (Date.now() - lastLongPressAt < 400) return;
+            if (picking) {
+              if (picked[it.id]) delete picked[it.id];
+              else picked[it.id] = true;
+              cell.classList.toggle("is-sel", !!picked[it.id]);
+              syncPickUi();
+            } else {
+              openView(it.id, it);
+            }
+          });
+          grid.appendChild(cell);
+        })(items[i]);
+      }
+      wrap.appendChild(grid);
+      histGrid.appendChild(wrap);
     }
     syncPickUi();
   }
@@ -4065,21 +4411,89 @@ const SETTINGS_JS = `
         window.WowNative.saveDataUrl(viewImg.src, "wow-history-" + viewId + "." + ext);
       } catch (e) {}
     });
+    /* 保存左侧「删除」：确认后删掉当前这张，关掉大图并刷新列表 */
+    var viewDel = document.getElementById("tol-view-del");
+    if (viewDel) {
+      viewDel.addEventListener("click", function () {
+        if (!viewId) return;
+        var id = viewId;
+        confirmAsk(tr("hist_del_one_title"), "", tr("delete_short"), tr("confirm_no"), true)
+          .then(function (ok) {
+            if (!ok || viewId !== id) return;
+            native("historyDelete", id);
+            closeView(true);
+            if (typeof loadHist === "function") loadHist();
+            toast(tr("toast_hist_deleted", { n: 1 }));
+          });
+      });
+    }
   }
 
-  /* 右上角「选择 / 取消」：进选择模式可多选，取消时清掉勾选 */
-  if (histPick) {
-    histPick.addEventListener("click", function () {
-      picking = !picking;
-      picked = Object.create(null);
-      var cells = histGrid ? histGrid.querySelectorAll(".tool-hist-cell") : [];
-      for (var i = 0; i < cells.length; i++) {
-        cells[i].classList.remove("is-sel");
-        cells[i].setAttribute("aria-label", tr(picking ? "hist_pick_aria" : "hist_view_aria"));
-      }
-      syncPickUi();
-    });
+  /* 右上角竖三点菜单：选择 / 视图（沉浸视图、日期视图）/ 设置 */
+  function toggleHistPick() {
+    picking = !picking;
+    picked = Object.create(null);
+    var cells = histGrid ? histGrid.querySelectorAll(".tool-hist-cell") : [];
+    for (var i = 0; i < cells.length; i++) {
+      cells[i].classList.remove("is-sel");
+      cells[i].setAttribute("aria-label", tr(picking ? "hist_pick_aria" : "hist_view_aria"));
+    }
+    syncPickUi();
   }
+  if (histPick) histPick.addEventListener("click", toggleHistPick);
+  if (histMore && histMenu) {
+    histMore.addEventListener("click", function (e) {
+      e.stopPropagation();
+      var willOpen = histMenu.hidden;
+      closeHistMenu();
+      if (willOpen) {
+        histMenu.hidden = false;
+        histMore.setAttribute("aria-expanded", "true");
+      }
+    });
+    histMenu.addEventListener("click", function (e) { e.stopPropagation(); });
+  }
+  if (histMenuPick) histMenuPick.addEventListener("click", function () {
+    closeHistMenu();
+    toggleHistPick();
+  });
+  if (histMenuView && histSubmenu) histMenuView.addEventListener("click", function () {
+    var willOpen = histSubmenu.hidden;
+    closeHistMenu();
+    if (willOpen) {
+      /* closeHistMenu 会把父菜单一起隐藏，子菜单嵌在父菜单内部，
+         这里必须把父菜单恢复显示，否则「沉浸视图 / 日期视图」根本看不见 */
+      histMenu.hidden = false;
+      histSubmenu.hidden = false;
+      histMenu.classList.add("is-sub");
+      histMenuView.setAttribute("aria-expanded", "true");
+      histMore.setAttribute("aria-expanded", "true");
+    }
+  });
+  if (histSubmenu) {
+    var vopts = histSubmenu.querySelectorAll(".hist-menu-b");
+    for (var vi = 0; vi < vopts.length; vi++) {
+      (function (btn) {
+        btn.addEventListener("click", function () {
+          applyHistView(btn.getAttribute("data-view"));
+          closeHistMenu();
+        });
+      })(vopts[vi]);
+    }
+  }
+  if (histMenuSet) histMenuSet.addEventListener("click", function () {
+    closeHistMenu();
+    if (typeof openLayer === "function") openLayer("main");
+  });
+  document.addEventListener("click", function (e) {
+    if (histMenu && !histMenu.hidden && !(e.target && e.target.closest
+        && (e.target.closest("#st-hist-menu") || e.target.closest("#st-hist-more")))) {
+      closeHistMenu();
+    }
+  });
+
+  /* 进入历史层时应用已保存的视图偏好 */
+  applyHistView(histView);
 
   /* 右下角「删除」：只删勾中的，删完退回普通模式 */
   if (histDel) {
@@ -4087,7 +4501,7 @@ const SETTINGS_JS = `
       var ids = [];
       for (var k in picked) if (picked[k]) ids.push(k);
       if (!ids.length) return;
-      confirmAsk(tr("hist_clear_title"), tr("hist_clear_msg"), tr("hist_yes"), tr("hist_no"))
+      confirmAsk(tr("hist_clear_title"), tr("hist_clear_msg"), tr("hist_yes"), tr("hist_no"), true)
         .then(function (ok) {
           if (!ok) return;
           for (var i = 0; i < ids.length; i++) {
@@ -4431,6 +4845,9 @@ function page() {
   /* 主题色：默认沿用原来的蓝，开了动态色彩后由原生换成本机取到的颜色 */
   --accent: #4f8cff;
   --accent-soft: rgba(10, 132, 255, 0.14);
+  /* 吸顶栏透底磨砂参数：alpha 低才能一直看见模糊字，渐隐只做柔和过渡 */
+  --bar-bg: rgba(255, 255, 255, 0.26);
+  --bar-blur: 30px;
   color-scheme: light dark;
 }
 /* 深浅色两套值：跟随时用 no-preference 的媒体查询，手动切换用 data-theme。
@@ -4444,6 +4861,7 @@ function page() {
     --border: #2c3139;
     --secondary: #98a2b3;
     --tertiary: #23272f;
+    --bar-bg: rgba(15, 17, 22, 0.28);
     color-scheme: dark;
   }
 }
@@ -4454,9 +4872,23 @@ function page() {
   --border: #2c3139;
   --secondary: #98a2b3;
   --tertiary: #23272f;
+  --bar-bg: rgba(15, 17, 22, 0.28);
   color-scheme: dark;
 }
 :root[data-theme="light"] { color-scheme: light; }
+/* 液态玻璃下吸顶栏更通透、模糊更强，放在深色变量之后保证叠加生效 */
+html[data-nav-style="liquid"] {
+  --bar-bg: rgba(255, 255, 255, 0.20);
+  --bar-blur: 32px;
+}
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme])[data-nav-style="liquid"] {
+    --bar-bg: rgba(30, 34, 44, 0.22);
+  }
+}
+html[data-theme="dark"][data-nav-style="liquid"] {
+  --bar-bg: rgba(30, 34, 44, 0.22);
+}
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 body {
