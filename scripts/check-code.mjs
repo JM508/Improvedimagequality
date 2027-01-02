@@ -967,6 +967,12 @@ ok("H82 无输出看门狗降级 CPU、取消可关闭阻塞读端且取消按�
   && tools.includes('if (cancelBtn) cancelBtn.disabled = true;')
   && tools.includes('setTimeout(function () {')
   && toolsGen.includes('if (cancelBtn) cancelBtn.disabled = true;'));
+ok("H83 GPU 0% 初始化快速降级与进程内 Vulkan 不稳定记忆",
+  java.includes('private static final long NCNN_GPU_INIT_MS = 30 * 1000L;')
+  && java.includes('private volatile boolean ncnnGpuUnstable = false;')
+  && java.includes('int maxAttempts = ncnnGpuUnstable ? 1 : 2;')
+  && java.includes('gpu == 0 && tilesSeen.get() == 0')
+  && java.includes('if (gpu == 0) ncnnGpuUnstable = true;'));
 
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(`回归断言: ${pass} 通过, ${fails.length} 失败`);

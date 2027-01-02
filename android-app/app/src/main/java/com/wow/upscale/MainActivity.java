@@ -858,11 +858,17 @@ public class MainActivity extends Activity {
     /* 单条推理路径连续 90 秒没有任何 stdout 输出即判驱动挂起，强杀后降级 CPU，
        避免 Vulkan 卡在某个 tile 上一直等到 10 分钟总超时 */
     private static final long NCNN_STALL_MS = 90 * 1000L;
+    /* GPU 路径连第一条进度（TILE 1）都还没出来时只等 30 秒：Vulkan 初始化
+       阶段就挂起的驱动（0% 卡死）不必白等 90 秒，尽快降级 CPU */
+    private static final long NCNN_GPU_INIT_MS = 30 * 1000L;
     private volatile boolean ncnnBusy = false;
     private volatile boolean ncnnCancelled = false;
     private volatile Process ncnnProc = null;
     /* 供 ncnnCancel 从别的线程关掉阻塞中的 readLine，使取消立即生效 */
     private volatile BufferedReader ncnnBr = null;
+    /* 本进程内检测到 Vulkan 挂起/崩溃/空图后，后续推理直接走 -g -1 CPU，
+       不再每张图都先卡一次 GPU 初始化；重启应用会重新探测 */
+    private volatile boolean ncnnGpuUnstable = false;
     private volatile int ncnnTile = 64;
     /* 线程是否还在跑。busy 只在页面取走结果时才复位，页面重载或回调丢失时
        会一直停在 true，所以需要一个「真的还在算」的独立标志来区分 */
@@ -1290,9 +1296,10 @@ public class MainActivity extends Activity {
            驱动兼容问题直接甩给用户。 */
         String firstErr = null;
         int usedGpu = 0;
-        for (int attempt = 0; attempt < 2; attempt++) {
+        int maxAttempts = ncnnGpuUnstable ? 1 : 2;
+        for (int attempt = 0; attempt < maxAttempts; attempt++) {
           if (ncnnCancelled) break;
-          int gpu = attempt == 0 ? 0 : -1;
+          int gpu = (attempt == 0 && !ncnnGpuUnstable) ? 0 : -1;
           exit = -1;
           curIn = inFile;
           tiles = 0;
@@ -1331,18 +1338,25 @@ public class MainActivity extends Activity {
             br = new BufferedReader(new InputStreamReader(proc.getInputStream()));
             ncnnBr = br;
             /* 无输出看门狗：Vulkan 驱动可能卡在某个 tile 上既不输出也不退出，
-               90 秒没有任何 stdout 行就强杀本路径，交给 attempt=1 的 CPU 重试。 */
+               90 秒没有任何 stdout 行就强杀；更常见的是 -g 0 在 0% 初始化阶段
+               直接挂死，连第一条 TILE 都打不出来，30 秒即判死并降级 CPU。 */
             final long[] lastLineMs = new long[]{System.currentTimeMillis()};
+            final java.util.concurrent.atomic.AtomicInteger tilesSeen =
+                new java.util.concurrent.atomic.AtomicInteger(0);
             final boolean[] stopWatch = new boolean[]{false};
             final boolean[] stalledOut = new boolean[]{false};
             Thread watchdog = new Thread(new Runnable() {
               @Override public void run() {
                 while (!stopWatch[0] && !ncnnCancelled) {
                   try { Thread.sleep(3000); } catch (InterruptedException ie) { return; }
-                  if (System.currentTimeMillis() - lastLineMs[0] > NCNN_STALL_MS) {
+                  long quiet = System.currentTimeMillis() - lastLineMs[0];
+                  boolean gpuStuckAtInit = gpu == 0 && tilesSeen.get() == 0
+                      && quiet > NCNN_GPU_INIT_MS;
+                  if (quiet > NCNN_STALL_MS || gpuStuckAtInit) {
                     stalledOut[0] = true;
-                    Diag.warn("Infer", "推理长时间无输出，强杀后降级 CPU " + model
-                        + " gpu=" + gpu, null);
+                    if (gpu == 0) ncnnGpuUnstable = true;
+                    Diag.warn("Infer", (gpuStuckAtInit ? "GPU 初始化无进度" : "推理长时间无输出")
+                        + "，强杀后降级 CPU " + model + " gpu=" + gpu, null);
                     proc.destroyForcibly();
                     return;
                   }
@@ -1382,6 +1396,7 @@ public class MainActivity extends Activity {
                   } catch (NumberFormatException ignore) { }
                 }
               }
+              if (pct >= 0) tilesSeen.set(tiles);
               if (pct < 0) {
                 if (errLines.size() >= 20) errLines.pollFirst();
                 errLines.addLast(line);
@@ -1393,8 +1408,14 @@ public class MainActivity extends Activity {
             }
             stopWatch[0] = true;
             watchdog.interrupt();
+            boolean settled = true;
+            if (stalledOut[0]) {
+              /* 看门狗已强杀的进程最多再等 5 秒收尸，别跟着 10 分钟总超时耗着 */
+              try { settled = proc.waitFor(5000L, TimeUnit.MILLISECONDS); }
+              catch (InterruptedException ie) { settled = false; Thread.currentThread().interrupt(); }
+            }
             try {
-              if (!proc.waitFor(NCNN_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+              if (!settled || !proc.waitFor(NCNN_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
                 timedOut = true;
                 proc.destroyForcibly();
                 proc.waitFor(2000, TimeUnit.MILLISECONDS);
@@ -1430,6 +1451,9 @@ public class MainActivity extends Activity {
             StringBuilder eb = new StringBuilder("ncnn exit=" + exit);
             for (String el : errLines) eb.append(" | ").append(el);
             firstErr = eb.toString().substring(0, Math.min(eb.length(), 300));
+            /* 这台设备的 Vulkan 路径已证实不可用，本进程后续直接走 CPU，
+               避免每张图都重复卡 30 秒再降级 */
+            if (gpu == 0) ncnnGpuUnstable = true;
           }
           /* 清掉本轮半成品，防止下一次尝试或后续读取撞上旧结果 */
           if (outFile.exists()) outFile.delete();
