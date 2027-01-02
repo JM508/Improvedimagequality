@@ -122,20 +122,10 @@
   }
 
   function say(text) { if (statusEl) statusEl.textContent = text; }
-  function tip(text) {
-    if (!tipEl) return;
-    tipEl.textContent = text || "";
-    tipEl.hidden = !text;
-  }
-  /* 圆形进度环 + 平滑逼近。
-     原生 ncnn 推理只要几秒，stdout 常常只吐 1%、2% 就结束，照实画就是
-     「1% → 2% → 满」。这里让显示值朝目标缓动，原生模式下再按经过时间
-     慢慢爬到 90%，done 才补满；wasm 有真实分块进度，不做时间爬升。
-     爬升的时间基准必须跟 rAF 时间戳同源。以前拿 Date.now() 存起点，
-     又拿 rAF 的 performance 时间戳去减，差值是极大负数，exp 溢出，
-     爬升等于没生效——表现就是只有 1%、2%，然后一下跳到 100%。 */
+  /* 圆形进度环 + 平滑逼近：
+     显示值朝真实进度缓动，时间与 rAF 同源。 */
   var RING_C = 2 * Math.PI * 52;   // 与 CSS stroke-dasharray 一致
-  var prog = { shown: 0, target: 0, raf: 0, auto: false, t0: 0, last: 0 };
+  var prog = { shown: 0, target: 0, raf: 0, t0: 0, last: 0 };
   function paintProg(p) {
     p = Math.max(0, Math.min(100, p));
     if (ringFill) {
@@ -150,15 +140,12 @@
     /* 起点在循环里取，跟 now 用的是同一个时钟 */
     if (!d.t0) d.t0 = now;
     var goal = d.target;
-    if (d.auto && goal < 90) {
-      /* 原生模式：按时间从 0 平滑爬向 90%，遇到真实锚点取较大者 */
-      var elapsed = Math.max(0, (now - d.t0) / 1000);
-      var byTime = 90 * (1 - Math.exp(-elapsed / 6));   // 约 6 秒时间常数
-      goal = Math.max(goal, byTime);
-    }
     if (d.shown < goal) {
-      /* 每帧最多走 0.8%，从 90 补到 100 大约 0.2 秒，不再是一帧闪到满 */
-      var step = Math.min(0.8, Math.max(0.35, (goal - d.shown) * 0.10));
+      /* 按帧间隔缩放并随差距加速：原生 TILE 进度常稀疏跳跃
+         （如 12% 直接跳到 47%、末尾一下到 99%），缓动上限 0.8%/帧
+         追不上，环会在中途被收掉。这里始终以真实 goal 为上限，不做时间假爬升。 */
+      var gap = goal - d.shown;
+      var step = Math.max(0.4, gap * 0.28) * Math.min(4, dt / 16);
       d.shown = Math.min(goal, d.shown + step);
     } else if (d.shown > goal) {
       d.shown = Math.max(goal, d.shown - (d.shown - goal) * 0.3);
@@ -170,6 +157,27 @@
     } else {
       d.raf = 0;
     }
+  }
+  /* 结果图已绘制完成：100% 是真实完成态。原生 stdout 走管道全缓冲时
+     TILE 进度会在末尾集中吐出（例如 12% 直接结束），这里用短促可见的
+     追赶补满，并撤掉「增强中，请稍候」，不引入按时间假爬升。 */
+  function finishProgress() {
+    if (prog.raf) cancelAnimationFrame(prog.raf);
+    prog.raf = 0; prog.target = 100;
+    prog.t0 = 0; prog.last = 0;
+    if (progWrap) progWrap.hidden = false;
+    if (progSay) progSay.textContent = "";
+    var chase = function (now) {
+      var dt = prog.last ? Math.min(200, now - prog.last) : 16;
+      prog.last = now;
+      var gap = 100 - prog.shown;
+      prog.shown = gap <= 0.5 ? 100
+          : Math.min(100, prog.shown + Math.max(4, gap * 0.3) * Math.min(3, dt / 16));
+      paintProg(prog.shown);
+      notifyShown(prog.shown);
+      prog.raf = prog.shown < 100 ? requestAnimationFrame(chase) : 0;
+    };
+    chase(0);
   }
   /* 新一轮开始前清掉上一轮的显示值：上一轮停在 100% 时，若 700ms 收尾定时器
      还没把环收掉就点了第二次「开始」，新进度都小于 target=100，环会卡在 100%。 */
@@ -192,9 +200,6 @@
       prog.t0 = 0; prog.last = 0;
       prog.raf = requestAnimationFrame(progLoop);
     }
-  }
-  function progressMode(autoClimb) {
-    prog.auto = !!autoClimb;
   }
   function setCancelVisible(on) {
     if (cancelBtn) { cancelBtn.hidden = !on; cancelBtn.disabled = false; }
@@ -223,15 +228,6 @@
   }
   /* 取消本轮推理。原生走 ncnnCancel（杀子进程，原生会回 error:"cancelled"），
      wasm 路径无法真正中断计算线程，靠 state.cancelled 让进度回调抛错退出。 */
-  /* 原生看门狗判定 GPU 挂死、即将切 CPU：停掉按时间假爬升的进度环，
-     并把环拉回最后一个真实进度，避免驱动 0% 卡死时却悄悄爬到 89% 误导用户 */
-  window.__wowNcnnFallback = function () {
-    progressMode(false);
-    prog.target = state.progress || 0;
-    if (cancelBtn) cancelBtn.disabled = true;
-    tip(window.__wowI18n ? window.__wowI18n.t("infer_gpu_fallback")
-        : "显卡加速无响应，正在改用 CPU 继续…");
-  };
   function cancelRun() {
     if (!state.busy || state.cancelled) return;
     state.cancelled = true;
@@ -242,9 +238,8 @@
       try { window.WowNative.ncnnCancel(); } catch (e) {}
     }
     notify(-1);
-    /* 兜底：GPU 看门狗最多 30 秒才强杀降级，8 秒就复位界面会让用户重开
-       并撞上 native busy。改为每 8 秒补发一次取消（幂等，催促强杀顽固
-       子进程），累计 40 秒仍无回调才强制复位。 */
+    /* 每 8 秒补发一次取消（幂等，催促顽固子进程退出），
+       累计 40 秒仍无回调才强制复位界面，避免撞上 native busy。 */
     var tries = 0;
     var cancelTick = setInterval(function () {
       if (!state.busy) { clearInterval(cancelTick); return; }
@@ -256,8 +251,11 @@
         return;
       }
       clearInterval(cancelTick);
+      /* 原生子进程仍卡着时前端必须先复位界面，但屏幕常亮锁与通知栏进度
+         也要一起收掉，否则退出这一轮后手机一直不熄屏、通知条也不消失 */
+      busy(false);
+      notify(-1);
       state.busy = false; state.cancelled = false;
-      progressMode(false);
       setRunning(false); setCancelVisible(false); progress(0, false);
       clearTaskMeta();
       say(window.__wowI18n ? window.__wowI18n.t("cancelled") : "已取消");
@@ -302,7 +300,6 @@
      原生子进程不随 WebView 销毁，进度会 push 到新页面；
      恢复宽高与模型、挂回回调，算完照常绘制，不白算一轮。 */
   function applyNcnnResult(r, isLast) {
-    progressMode(false);
     if (!r || !r.ok) {
       if (!isLast) {
         var em = (r && r.error) || "native fail";
@@ -330,7 +327,7 @@
       if (dimsEl) dimsEl.textContent = (state.inW > 0 ? state.inW : bmp.width) + " × "
         + (state.inH > 0 ? state.inH : bmp.height) + " → " + cw + " × " + ch
         + (window.__wowI18n ? window.__wowI18n.t("t_times", { n: f }) : " (" + f + "x)");
-      progress(100, true);
+      finishProgress();
       state.busy = false; state.cancelled = false;
       setRunning(false); setCancelVisible(false); clearTaskMeta();
       setTimeout(function () { if (!state.busy) progress(0, false); }, 700);
@@ -352,14 +349,6 @@
     applyNcnnResult(r, false);
   }
 
-  /* 页面重建后恢复已经取走、但页面内存丢失的成功结果 */
-  function recoverNcnnLast() {
-    if (!state.inW || !state.inH) restoreTaskMeta();
-    var r = null;
-    try { r = JSON.parse(window.WowNative.ncnnLastResult()); } catch (e) {}
-    if (r && r.ok) applyNcnnResult(r, true);
-  }
-
   window.addEventListener("pagehide", function () {
     stopTimer();
     /* 原生还在算时不要误清 busy，回来靠 pageshow 接住进度与结果 */
@@ -375,7 +364,7 @@
     if (st.running || st.busy) {
       if (!state.inW || !state.inH) restoreTaskMeta();
       state.busy = true; state.cancelled = false;
-      setRunning(true); setCancelVisible(true); progressMode(true);
+      setRunning(true); setCancelVisible(true);
       window.__wowNcnnProgress = function (pct) {
         var p = Math.max(0, Math.min(100, Math.round(pct || 0)));
         state.progress = p; progress(p, true); say("");
@@ -383,8 +372,6 @@
       window.__wowNcnnDone = recoverNcnnDone;
       /* 原生已算完但完成回调在页面切换时丢了：主动取一次结果 */
       if (st.resultReady && !st.running) recoverNcnnDone();
-    } else if (st.lastResultReady && !state.busy) {
-      recoverNcnnLast();
     } else if (state.busy) {
       state.busy = false; state.cancelled = false;
       setRunning(false); setCancelVisible(false); progress(0, false);
@@ -683,7 +670,6 @@
       say("这个浏览器不支持本地放大，请换新版 Chrome / Edge / Safari");
       return;
     }
-    tip("");
     freeCanvas();
     clearPreview();
     if (outCard) outCard.hidden = true;
@@ -820,9 +806,7 @@
     setRunning(true);
     resetProgress();
     progress(0, true);
-    progressMode(true);       // 原生进度稀疏，按时间平滑爬升
     setCancelVisible(true);
-    tip("");
 
     var out = null;
     var tStart = 0;
@@ -842,14 +826,6 @@
         tStart = Date.now();
         notify(0);
         busy(true);
-        var timer = setInterval(function () {
-          if (!tStart) return;
-          var spent = Math.round((Date.now() - tStart) / 1000);
-          var p = state.progress || 0;
-          var left = p > 3 ? Math.round(spent * (100 - p) / p) : 0;
-          say("");
-        }, 1000);
-        state.timer = timer;
         return new Promise(function (resolve, reject) {
           window.__wowNcnnProgress = function (pct) {
             var p = Math.max(0, Math.min(100, Math.round(pct || 0)));
@@ -894,7 +870,6 @@
       })
       .then(function (result) {
         out = result;
-        progressMode(false);
         /* 原生结果已算完、fetch 结果 PNG 仍在途时用户点了取消：
            此时 ncnnCancel 已经来不及拦住这条 Promise，若直接 draw 会把
            已取消的旧结果画到画布上并报「完成」。统一抛 cancelled 交给 catch 收尾。 */
@@ -903,7 +878,6 @@
         }
         stopTimer();
         busy(false);
-        if (!state.wasmFallback) tip("");
         var cw = Math.max(1, Math.round(state.inW * f));
         var ch = Math.max(1, Math.round(state.inH * f));
         if (tStart) {
@@ -925,7 +899,7 @@
               ? window.__wowI18n.t("t_times", { n: f })
               : " (" + f + "x)");
         }
-        progress(100, true);
+        finishProgress();
         clearTaskMeta();
         state.busy = false;
         state.cancelled = false;
@@ -940,25 +914,7 @@
         stopTimer();
         busy(false);
         notify(-1);
-        progressMode(false);
         setCancelVisible(false);
-        var msg = String((err && err.message) || "");
-        /* 原生 GPU 与 -g -1 CPU 都失败（驱动不兼容、ABI 或原生 OOM）时，
-           自动切到包内自带的 WASM 模型再算一次，而不是把报错甩给用户；
-           cancelled / busy / bad_args 是确定状态，不做兜底。 */
-        if (!(err && err.cancelled)
-            && !/\bbusy\b|bad_args|destroyed|wasm-fallback/.test(msg)
-            && nativeReady() && !state.wasmFallback) {
-          console.warn("upscale native failed, switching to compatible wasm:",
-              msg.slice(0, 160));
-          state.wasmFallback = true;
-          /* 用 tip 而非 say：runWasm 启动会先 say("准备中…")、再被进度回调反复
-             清空，放 say 里用户根本看不到降级说明；tip 在整个兼容模式推理期间常驻 */
-          tip(window.__wowI18n ? window.__wowI18n.t("infer_gpu_fallback")
-              : "显卡加速无响应，正在改用兼容模式继续…");
-          runWasm();
-          return;
-        }
         if (err && err.cancelled) {
           say(window.__wowI18n ? window.__wowI18n.t("cancelled") : "已取消");
         } else {
@@ -966,7 +922,6 @@
           say(friendlyInferError(err && err.message));
           clearTaskMeta();
         }
-        tip("");
         progress(0, false);
         state.busy = false;
         state.cancelled = false;
@@ -976,7 +931,7 @@
   }
 
   /* ── 主流程 ───────────────────────────────────────────── */
-  /* 本地 WASM 链路：网页版、关 GPU 时的主链路，也是原生双路径失败后的最终兜底 */
+  /* 本地 WASM 链路：网页版与关 GPU 时的主链路 */
   function runWasm() {
     var model = pickModel();
     saveTaskMeta();
@@ -986,12 +941,7 @@
     say("准备中…");
     resetProgress();
     progress(0, true);
-    progressMode(false);      // wasm 有真实分块进度，不做时间爬升
     setCancelVisible(true);
-    tip(state.wasmFallback
-        ? (window.__wowI18n ? window.__wowI18n.t("infer_gpu_fallback")
-            : "显卡加速无响应，正在改用兼容模式继续…")
-        : "");
 
     var capped = null;
     var out = null;
@@ -1029,14 +979,6 @@
         tStart = Date.now();
         notify(0);
         busy(true);
-        var timer = setInterval(function () {
-          if (!tStart) return;
-          var spent = Math.round((Date.now() - tStart) / 1000);
-          var p = state.progress || 0;
-          var left = p > 3 ? Math.round(spent * (100 - p) / p) : 0;
-          say("");
-        }, 1000);
-        state.timer = timer;
         return up.upscale(capped, {
           onProgress: function (pct) {
             if (state.cancelled) {
@@ -1079,7 +1021,7 @@
         if (dimsEl) {
           dimsEl.textContent = from + " → " + cw + " × " + ch + "（" + f + " 倍）";
         }
-        progress(100, true);
+        finishProgress();
         clearTaskMeta();
         /* 完成后的话术由 draw() 的打包回调负责（「正在打包图片…」→「完成，可以保存了」），
            这里不再写，否则会把「正在打包」覆盖成「完成」，点下去还是空链接。 */
@@ -1100,7 +1042,6 @@
         stopTimer();
         busy(false);
         notify(-1);
-        progressMode(false);
         setCancelVisible(false);
         if (err && err.cancelled) {
           say(window.__wowI18n ? window.__wowI18n.t("cancelled") : "已取消");
@@ -1109,7 +1050,6 @@
           say(friendlyInferError(err && err.message));
           clearTaskMeta();
         }
-        if (state.wasmFallback) tip("");
         progress(0, false);
         state.busy = false;
         state.cancelled = false;
@@ -1128,8 +1068,7 @@
       say("这个页面不在 HTTPS 下，浏览器不允许跑 WASM，请在正式站点使用");
       return;
     }
-    state.wasmFallback = false;
-    /* 原生桥可用时先走 GPU/CPU 通道，两路都失败再由 runNative 兜到 WASM */
+    /* 原生桥可用时走原生 GPU/CPU 通道 */
     if (nativeReady()) {
       runNative();
       return;
@@ -1234,8 +1173,12 @@
 
   if (runBtn) runBtn.addEventListener("click", run);
 
-  /* 离开页面把 worker 与画布一起收掉 */
+  /* 离开页面清理资源。原生版进后台、锁屏或被切到别的 App 时也会触发
+     pagehide：这时若清掉画布与位图，切回来已生成的结果和选好的原图会凭空
+     消失，状态行却还留着「完成，可以保存了」、下载链接也被抹掉。
+     原生通道由 WebView 自己保活页面，只有网页版才在 pagehide 释放资源。 */
   window.addEventListener("pagehide", function () {
+    if (nativeReady()) return;
     freeCanvas();
     freeBitmap();
     clearPreview();
@@ -1253,8 +1196,6 @@
     if (st.resultReady) {
       window.__wowNcnnDone = recoverNcnnDone;
       recoverNcnnDone();
-    } else if (st.lastResultReady) {
-      recoverNcnnLast();
     }
   })();
 

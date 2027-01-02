@@ -124,8 +124,8 @@ public final class Diag {
   private static final Pattern WB_KEY = Pattern.compile("\\bwbpk_[A-Za-z0-9_\\-]{16,}");
   private static final Pattern AIZA_KEY = Pattern.compile("\\bAIza[A-Za-z0-9_\\-]{10,}");
   private static final Pattern BEARER = Pattern.compile("(?i)(\\bBearer\\s+)[A-Za-z0-9._\\-+/=:~]{8,}");
-  private static final Pattern QUERY_KEY = Pattern.compile("(?i)([?&](?:key|api_key|apikey|token|access_token|sharecode)=)[^&\\s\"']+");
-  private static final Pattern JSON_KEY = Pattern.compile("(?i)(\"(?:apiKey|api_key|authorization|x-api-key)\"\\s*:\\s*\")[^\"]+(\")");
+  private static final Pattern QUERY_KEY = Pattern.compile("(?i)([?&](?:key|api_key|apikey|token|access_token|sharecode|secret|client_secret|password|passwd|sig|signature|auth)=)[^&\\s\"']+");
+  private static final Pattern JSON_KEY = Pattern.compile("(?i)(\"(?:apiKey|api_key|authorization|x-api-key|secret|client_secret|password|passwd|token|access_token)\"\\s*:\\s*\")[^\"]+(\")");
   /* 常见凭据格式：JWT、云访问密钥、私钥片段、邮箱与手机号。
      自动上报会开成公开 Issue，正则漏掉的敏感串必须尽量挡在客户端 */
   private static final Pattern JWT_KEY = Pattern.compile(
@@ -194,7 +194,9 @@ public final class Diag {
      进程都没机会留下任何一行日志，表现就是「突然大退、诊断日志空白」。
      这些结束原因由系统保存，下次启动从 ActivityManager 读回来补进诊断日志。
      CRASH_NATIVE / CRASH / ANR / 资源占用过高 走 ERROR（脱敏自动上报），
-     其余（SIGKILL 清理、低内存、用户划掉、系统冻结等）只落本机 WARN。 */
+     SIGKILL 清理、低内存、系统冻结等落本机 WARN；
+     status=0 的正常退出与厂商后台停止（如 reason=13 OTHER / o-stop）只记 INFO，
+     避免在诊断页出现误导性的黄色 WARN。 */
   public static void recordExitReasons(Context ctx) {
     if (ctx == null || Build.VERSION.SDK_INT < 30) return;
     SharedPreferences p = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
@@ -219,9 +221,18 @@ public final class Diag {
       }
       if (ts <= seen) continue;
       if (ts > maxTs) maxTs = ts;
+      int status = 0;
+      if (r.length > 3) {
+        try { status = Integer.parseInt(r[3]); } catch (Throwable ignore) {}
+      }
       boolean bad = reason == 4 /* CRASH */ || reason == 5 /* CRASH_NATIVE */
           || reason == 6 /* ANR */ || reason == 9 /* EXCESSIVE_RESOURCE_USAGE */;
+      /* status=0 且属于正常退出/系统厂商回收（如 o-stop(40)）时不是故障 */
+      boolean benign = status == 0 && (reason == 13 /* OTHER */
+          || reason == 10 /* USER_REQUESTED */ || reason == 11 /* USER_STOPPED */
+          || reason == 15 /* PACKAGE_STATE_CHANGE */ || reason == 16 /* PACKAGE_UPDATED */);
       if (bad) error("ExitInfo", r[2], null);
+      else if (benign) info("ExitInfo", r[2]);
       else warn("ExitInfo", r[2], null);
     }
     if (maxTs > seen) p.edit().putLong(K_EXIT_TS, maxTs).apply();
@@ -258,7 +269,8 @@ public final class Diag {
         }
         String trace = exitTrace(ei, 900);
         if (!trace.isEmpty()) sb.append(" trace=").append(trace);
-        out.add(new String[]{String.valueOf(ts), String.valueOf(reason), sb.toString()});
+        out.add(new String[]{String.valueOf(ts), String.valueOf(reason), sb.toString(),
+            String.valueOf(ei.getStatus())});
       } catch (Throwable ignore) {
       }
     }

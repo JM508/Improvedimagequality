@@ -17,7 +17,21 @@ const http = require("http");
 const LAUNCH_TOKEN = crypto.randomBytes(24).toString("hex");
 
 const ROOT = path.join(__dirname, "web");
+const ROOT_REAL = (() => { try { return fs.realpathSync(ROOT); } catch (e) { return ROOT; } })();
 const ENTRY = "/tools/upscale/";
+/* 外链白名单与安卓端 openUrl 一致：只交给系统浏览器打开可信 https 域名，
+   禁止页面借 window.open / 导航把任意地址送进 shell.openExternal */
+const OPEN_HOSTS = ["github.com", "afdian.com", "wow-d9s.pages.dev", "wow-blog.app.workbuddy.host"];
+function allowedExternal(raw) {
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== "https:" || u.username || u.password) return false;
+    const h = u.hostname.toLowerCase();
+    return OPEN_HOSTS.some((host) => h === host || h.endsWith("." + host));
+  } catch (e) {
+    return false;
+  }
+}
 const MIME = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -106,37 +120,44 @@ function startServer() {
       if (!file) { res.writeHead(403).end("forbidden"); return; }
       fs.stat(file, (err, st) => {
         if (err || !st.isFile()) { res.writeHead(404).end("not found"); return; }
-        const type = MIME[path.extname(file).toLowerCase()] || "application/octet-stream";
-        const headers = {
-          "Content-Type": type,
-          "Content-Length": st.size,
-          "Cache-Control": "no-cache",
-          "X-Content-Type-Options": "nosniff",
-          "Referrer-Policy": "no-referrer",
-          "X-Frame-Options": "DENY"
-        };
-        if (type.startsWith("text/html")) {
-          /* 页面为单文件内联脚本，除 inline 外与线上 CSP 等价 */
-          headers["Content-Security-Policy"] = [
-            "default-src 'self'",
-            "script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'",
-            "style-src 'self' 'unsafe-inline'",
-            "img-src 'self' data: blob:",
-            "font-src 'self' data:",
-            "connect-src 'self' blob: data:",
-            "worker-src 'self' blob:",
-            "object-src 'none'",
-            "base-uri 'self'",
-            "form-action 'self'",
-            "frame-ancestors 'none'"
-          ].join("; ");
-        }
-        res.writeHead(200, headers);
-        fs.createReadStream(file).on("error", () => {
-          /* 文件在读取途中被移走时，别让流的 error 冒泡崩掉 Electron 主进程 */
-          if (!res.headersSent) res.writeHead(500).end("read error");
-          else res.destroy();
-        }).pipe(res);
+        /* 纯字符串边界挡不住目录内软链：realpath 解析后仍须落在 web 根内 */
+        fs.realpath(file, (rpErr, real) => {
+          if (rpErr || (real !== ROOT_REAL && !real.startsWith(ROOT_REAL + path.sep))) {
+            res.writeHead(403).end("forbidden symlink");
+            return;
+          }
+          const type = MIME[path.extname(file).toLowerCase()] || "application/octet-stream";
+          const headers = {
+            "Content-Type": type,
+            "Content-Length": st.size,
+            "Cache-Control": "no-cache",
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+            "X-Frame-Options": "DENY"
+          };
+          if (type.startsWith("text/html")) {
+            /* 页面为单文件内联脚本，除 inline 外与线上 CSP 等价 */
+            headers["Content-Security-Policy"] = [
+              "default-src 'self'",
+              "script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'",
+              "style-src 'self' 'unsafe-inline'",
+              "img-src 'self' data: blob:",
+              "font-src 'self' data:",
+              "connect-src 'self' blob: data:",
+              "worker-src 'self' blob:",
+              "object-src 'none'",
+              "base-uri 'self'",
+              "form-action 'self'",
+              "frame-ancestors 'none'"
+            ].join("; ");
+          }
+          res.writeHead(200, headers);
+          fs.createReadStream(file).on("error", () => {
+            /* 文件在读取途中被移走时，别让流的 error 冒泡崩掉 Electron 主进程 */
+            if (!res.headersSent) res.writeHead(500).end("read error");
+            else res.destroy();
+          }).pipe(res);
+        });
       });
     });
     server.on("error", reject);
@@ -167,10 +188,10 @@ function createWindow(port) {
     }
   });
 
-  /* 只放行本地回环服务，其余 http(s) 丢给系统浏览器，非 http(s) 一律拒绝 */
+  /* 只放行本地回环服务，其余仅白名单 https 丢给系统浏览器 */
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith(`http://127.0.0.1:${port}/`)) return { action: "allow" };
-    if (/^https?:/i.test(url)) shell.openExternal(url);
+    if (allowedExternal(url)) shell.openExternal(url);
     return { action: "deny" };
   });
 
@@ -179,7 +200,7 @@ function createWindow(port) {
   win.webContents.on("will-navigate", (event, url) => {
     if (url.startsWith(`http://127.0.0.1:${port}/`)) return;
     event.preventDefault();
-    if (/^https?:/i.test(url)) shell.openExternal(url);
+    if (allowedExternal(url)) shell.openExternal(url);
   });
 
   /* 为发往本地服务的全部请求注入一次性令牌（主框架、fetch、wasm、blob worker 均覆盖），

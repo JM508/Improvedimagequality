@@ -247,15 +247,6 @@ public class MainActivity extends Activity {
      路径同时落 SharedPreferences：去开关页那段时间进程可能被系统回收，
      只存字段的话回来就断了，表现为「下载完没下文」。 */
   private static final String K_PENDING_APK = "pending_install_apk";
-  /* 最近一次「已取走」的成功推理结果：轻量 JSON 落在 SharedPreferences，
-     PNG 本体落在 filesDir/ncnn/last-result.png（不属于缓存，清缓存不会删）。
-     进程被系统回收重建后仍能把结果图重新绘回画布，不白算一轮。 */
-  private static final String K_LAST_NCNN_JSON = "last_ncnn_result";
-  /* 某个模型的原生 GPU+CPU 路径在本机均失败时记下当前版本：
-     同版本内后续推理直接切包内 WASM 兼容引擎，不再每张先卡 GPU 再试 CPU；
-     升级版本后自动清零重探，避免旧设备永久放弃原生加速。 */
-  private static final String K_NATIVE_UNSTABLE_PREFIX = "native_unstable_v1_";
-  private static final long LAST_NCNN_MAX_BYTES = 150L * 1024 * 1024;
   private File pendingInstall;
   private boolean pendingInstallNotified;
   /* 刚交给系统安装器的包：弹窗期间 FileProvider URI 还要读它，清缓存/清旧包
@@ -400,8 +391,9 @@ public class MainActivity extends Activity {
         if (u == null) return true;
         if ("https".equalsIgnoreCase(u.getScheme())
             && HOST_AUTHORITY.equalsIgnoreCase(u.getHost())) return false;
-        String scheme = u.getScheme();
-        if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
+        /* 与 openUrl 桥共用同一份域名白名单：页面内 JS 直接 location.href
+           到外站时不能绕过 openUrl，借系统浏览器打开任意钓鱼站 */
+        if (allowedOpenUri(u)) {
           try {
             Intent i = new Intent(Intent.ACTION_VIEW, u);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -500,8 +492,8 @@ public class MainActivity extends Activity {
     });
 
     bridge = new Bridge();
-    /* 进程被系统回收重建后，把磁盘上保存的上一次成功结果接回来 */
-    bridge.restoreLastResult();
+    /* 启动时不再自动恢复上次已取走的结果图：打开应用应停在选图界面，
+       只有用户主动推理才出图，避免一打开就铺出上一轮的图片 */
     web.addJavascriptInterface(bridge, "WowNative");
 
     /* 根布局只做两件事：铺底色、按系统栏内边距让出安全区 */
@@ -520,25 +512,6 @@ public class MainActivity extends Activity {
 
   private SharedPreferences prefs() {
     return getSharedPreferences(PREF, Context.MODE_PRIVATE);
-  }
-
-  /* 该模型在当前版本是否被证实原生通道不可用（见 K_NATIVE_UNSTABLE_PREFIX） */
-  private boolean nativeUnstable(String model) {
-    try {
-      String key = K_NATIVE_UNSTABLE_PREFIX + model;
-      return String.valueOf(localVersionCode()).equals(prefs().getString(key, ""));
-    } catch (Throwable ignore) {
-      return false;
-    }
-  }
-
-  private void markNativeUnstable(String model) {
-    try {
-      prefs().edit().putString(K_NATIVE_UNSTABLE_PREFIX + model,
-          String.valueOf(localVersionCode())).apply();
-      Diag.warn("Infer", "本机原生推理不可用，后续直接切 WASM 兼容引擎 " + model, null);
-    } catch (Throwable ignore) {
-    }
   }
 
   /* 把 tree URI 翻成文件管理里看到的那一段：primary:Download/图 → 下载/图。
@@ -739,7 +712,7 @@ public class MainActivity extends Activity {
     return new WebResourceResponse(mime, encoding, code, reason, headers, in);
   }
 
-  /* 原生推理结果：把 cache/ncnn/result.png 或 filesDir/ncnn/last-result.png
+  /* 原生推理结果：把 cache/ncnn/result.png
      以文件流交给页面 fetch。
      以前是把整张 PNG 读进 byte[]、Base64 编码、再拼进 JSON 字符串经 JNI 回传，
      大图（2× 输出 PNG 一两百 MB）同时存在几份副本，直接把 Java 堆顶爆
@@ -875,23 +848,11 @@ public class MainActivity extends Activity {
        Android 10+ 禁止执行 data 目录文件，所以可执行文件必须走 jniLibs
        （useLegacyPackaging true）解包到 nativeLibraryDir，那边不受限。 */
 
-    /* 单轮子进程最长等 10 分钟：异常模型或驱动卡死时不再无限挂起，
-       超时强杀后照旧走 CPU 降级，正常推理完全触不到这个上限。 */
-    private static final long NCNN_TIMEOUT_MS = 10 * 60 * 1000L;
-    /* 单条推理路径连续 90 秒没有任何 stdout 输出即判驱动挂起，强杀后降级 CPU，
-       避免 Vulkan 卡在某个 tile 上一直等到 10 分钟总超时 */
-    private static final long NCNN_STALL_MS = 90 * 1000L;
-    /* GPU 路径连第一条进度（TILE 1）都还没出来时只等 30 秒：Vulkan 初始化
-       阶段就挂起的驱动（0% 卡死）不必白等 90 秒，尽快降级 CPU */
-    private static final long NCNN_GPU_INIT_MS = 30 * 1000L;
     private volatile boolean ncnnBusy = false;
     private volatile boolean ncnnCancelled = false;
     private volatile Process ncnnProc = null;
     /* 供 ncnnCancel 从别的线程关掉阻塞中的 readLine，使取消立即生效 */
     private volatile BufferedReader ncnnBr = null;
-    /* 本进程内检测到 Vulkan 挂起/崩溃/空图后，后续推理直接走 -g -1 CPU，
-       不再每张图都先卡一次 GPU 初始化；重启应用会重新探测 */
-    private volatile boolean ncnnGpuUnstable = false;
     private volatile int ncnnTile = 64;
     /* 线程是否还在跑。busy 只在页面取走结果时才复位，页面重载或回调丢失时
        会一直停在 true，所以需要一个「真的还在算」的独立标志来区分 */
@@ -899,12 +860,8 @@ public class MainActivity extends Activity {
     /* Activity 销毁后置位：旧 Bridge 的后台线程别再往新建的 WebView 推进度 */
     private volatile boolean destroyed = false;
     private volatile String ncnnResultJson = null;
-    /* 最近一次「已取走」的成功结果：页面/进程重建后内存里的图没了，
-       原生从 SharedPreferences + filesDir 恢复轻量 JSON 与 PNG，回来时重新绘制 */
-    private volatile String ncnnLastJson = null;
-    /* 推理成功的结果文件（cache/ncnn/result.png，或已持久化的
-       filesDir/ncnn/last-result.png）。由 shouldInterceptRequest 流式读给页面，
-       不经过 Base64 字符串桥；新一轮开始/取消时作废并删掉。 */
+    /* 推理成功的结果文件（cache/ncnn/result.png）。由 shouldInterceptRequest
+       流式读给页面，不经过 Base64 字符串桥；新一轮开始/取消时作废并删掉。 */
     private volatile File ncnnReadyFile = null;
 
     private void dropNcnnReadyFile() {
@@ -913,10 +870,6 @@ public class MainActivity extends Activity {
       if (rf != null) {
         try { rf.delete(); } catch (Throwable ignore) {}
       }
-    }
-
-    private File lastResultFile() {
-      return new File(new File(getFilesDir(), "ncnn"), "last-result.png");
     }
 
     /* 缩采样读少量像素：识别 ncnn 在部分 Vulkan 驱动上 exit=0 却写出的
@@ -961,7 +914,7 @@ public class MainActivity extends Activity {
     }
 
     /* 结果图必须是可解码、尺寸达标、非空白的 PNG；否则触发 -g -1 CPU 降级，
-       且绝不持久化到 last-result.png，避免下次打开自动恢复出空白图。 */
+       且绝不当成有效结果交给页面。 */
     private boolean validResultImage(File out, File input,
                                      java.util.ArrayDeque<String> errLines,
                                      int expectW, int expectH) {
@@ -984,75 +937,6 @@ public class MainActivity extends Activity {
         if (!imagePixels(input, inU, inT) || !inU[0]) return false;
       }
       return true;
-    }
-
-    /* 把结果图从 cache 原子移入 filesDir（同分区 rename 零拷贝），
-       失败时退回限量流复制。超过 150 MB 放弃持久化，避免撑爆内部存储。 */
-    private File persistLastResult(File src) {
-      if (src == null || !src.isFile()) return null;
-      long len = src.length();
-      if (len <= 0 || len > LAST_NCNN_MAX_BYTES) return null;
-      File dst = lastResultFile();
-      try {
-        File dd = dst.getParentFile();
-        if (dd != null && !dd.isDirectory()) dd.mkdirs();
-        if (dst.exists()) dst.delete();
-        if (src.renameTo(dst)) return dst;
-        try (InputStream in = new FileInputStream(src);
-             FileOutputStream fo = new FileOutputStream(dst)) {
-          byte[] buf = new byte[64 * 1024];
-          long n = 0;
-          int r;
-          while ((r = in.read(buf)) > 0) {
-            n += r;
-            if (n > LAST_NCNN_MAX_BYTES) throw new IOException("last result too large");
-            fo.write(buf, 0, r);
-          }
-          fo.flush();
-        }
-        return dst.length() > 0 ? dst : null;
-      } catch (Throwable e) {
-        try { dst.delete(); } catch (Throwable ignore) {}
-        return null;
-      }
-    }
-
-    /* 作废已取走的结果：内存、SharedPreferences、filesDir 与 cache 残留一起清掉 */
-    private void clearLastResult() {
-      ncnnLastJson = null;
-      try { prefs().edit().remove(K_LAST_NCNN_JSON).apply(); } catch (Throwable ignore) {}
-      try { lastResultFile().delete(); } catch (Throwable ignore) {}
-      try { new File(new File(getCacheDir(), "ncnn"), "result.png").delete(); } catch (Throwable ignore) {}
-    }
-
-    private boolean lastResultReady() {
-      return ncnnLastJson != null && ncnnReadyFile != null
-          && ncnnReadyFile.isFile() && ncnnReadyFile.length() > 0;
-    }
-
-    /* 进程重建后从磁盘恢复上次成功结果；文件缺失或 JSON 损坏则清掉残留标记 */
-    private void restoreLastResult() {
-      try {
-        String s = prefs().getString(K_LAST_NCNN_JSON, "");
-        if (s == null || s.isEmpty()) return;
-        JSONObject o = new JSONObject(s);
-        if (!o.optBoolean("ok", false)) { clearLastResult(); return; }
-        File f = lastResultFile();
-        if (!f.isFile() || f.length() <= 0) { clearLastResult(); return; }
-        /* 旧版本可能把驱动写出的空白图持久化了，恢复前再验一次，
-           避免一打开就自动把空白结果铺到画布上 */
-        boolean[] u = new boolean[1], t = new boolean[1];
-        if (!imagePixels(f, u, t) || t[0] || u[0]) {
-          Diag.warn("Restore", "上次结果图空白或损坏，已清理", null);
-          clearLastResult();
-          return;
-        }
-        o.put("url", HOST + "/__wow_ncnn/result.png?t=" + f.lastModified());
-        ncnnLastJson = o.toString();
-        ncnnReadyFile = f;
-      } catch (Throwable e) {
-        clearLastResult();
-      }
     }
 
     /* 异步启动：立刻返回，进度走 window.__wowNcnnProgress，完成走 __wowNcnnDone。
@@ -1079,7 +963,6 @@ public class MainActivity extends Activity {
           Diag.warn("Infer", "上一轮结果未被取走，丢弃后继续", null);
           ncnnResultJson = null;
           dropNcnnReadyFile();
-          clearLastResult();
           ncnnBusy = false;
         } else {
           Diag.warn("Infer", "上一次还没结束，拒绝新的请求", null);
@@ -1100,9 +983,6 @@ public class MainActivity extends Activity {
             + " len=" + (dataUrl == null ? 0 : dataUrl.length()), null);
         return "bad_args";
       }
-      /* 同一版本内该模型已被证实 GPU+CPU 双路径都写不出有效图，
-         直接让前端走包内 WASM 兼容引擎，不再每张先挂 30 秒 GPU 再试 CPU */
-      if (nativeUnstable(model)) return "native_unavailable";
       ncnnBusy = true;
       ncnnRunning = true;
       ncnnCancelled = false;
@@ -1130,7 +1010,6 @@ public class MainActivity extends Activity {
          否则用户点了取消，页面反而拿到上一轮算好的图。 */
       if (ncnnResultJson != null) {
         dropNcnnReadyFile();
-        clearLastResult();
         try {
           JSONObject o = new JSONObject();
           o.put("ok", false);
@@ -1159,53 +1038,22 @@ public class MainActivity extends Activity {
       String s = ncnnResultJson;
       ncnnResultJson = null;
       ncnnBusy = false;
-      /* 已取走的成功结果落到 filesDir + SharedPreferences：
-         进程重建后仍能按站内 URL 重新绘制，且清缓存不会删掉结果图 */
-      if (s != null && ncnnReadyFile != null && ncnnReadyFile.isFile()) {
-        try {
-          JSONObject o = new JSONObject(s);
-          if (o.optBoolean("ok", false)) {
-            File kept = persistLastResult(ncnnReadyFile);
-            if (kept != null) {
-              ncnnReadyFile = kept;
-              o.put("url", HOST + "/__wow_ncnn/result.png?t=" + kept.lastModified());
-              ncnnLastJson = o.toString();
-              prefs().edit().putString(K_LAST_NCNN_JSON, ncnnLastJson).apply();
-            } else {
-              clearLastResult();
-            }
-          }
-        } catch (Throwable ignore) {
-        }
-      }
+      /* 结果只活在当前这一轮：取走即结束，不落盘、不在下次启动时自动铺回画布 */
       return s;
     }
 
-    /* 页面/进程重建后取回最近一次已取走的成功结果 */
-    @JavascriptInterface
-    public synchronized String ncnnLastResult() {
-      if (!lastResultReady()) {
-        if (ncnnLastJson != null) restoreLastResult();
-        if (!lastResultReady()) { ncnnLastJson = null; return null; }
-      }
-      return ncnnLastJson;
-    }
-
-    /* 页面重建/返回前台时查询原生推理状态，用来恢复进度、按钮与丢失的完成回调。
-       resultReady=true 表示上一轮已算完、但页面没来取结果（回调在页面切换时丢了）；
-       lastResultReady=true 表示结果已被取走且已持久化，进程重建后仍可恢复显示。 */
+    /* 页面重建/返回前台时查询原生推理状态，只用来恢复仍在跑的进度与
+       已算完但页面没来取走的结果（resultReady）；不恢复历史结果图。 */
     @JavascriptInterface
     public synchronized String ncnnStatus() {
-      boolean lastReady = lastResultReady();
       try {
         JSONObject o = new JSONObject();
         o.put("running", ncnnRunning);
         o.put("busy", ncnnBusy);
         o.put("resultReady", ncnnResultJson != null);
-        o.put("lastResultReady", lastReady);
         return o.toString();
       } catch (Throwable e) {
-        return "{\"running\":false,\"busy\":false,\"resultReady\":false,\"lastResultReady\":false}";
+        return "{\"running\":false,\"busy\":false,\"resultReady\":false}";
       }
     }
 
@@ -1267,8 +1115,9 @@ public class MainActivity extends Activity {
         /* 3. 起进程。tile 64 与 Pixiv-Shaft 一致（省内存、缓存友好）；
            -g 0 自动选 GPU，设备无 Vulkan 时 ncnn 自己回落 CPU。
            两个二进制都固定 -s 2（只有 x2 模型），scale=4 连跑两遍（中转盘临时文件）。
-           realcugan 的 -n 必须配 -1 才会读 up2x-no-denoise.param/bin；
-           传 -n 0 会去找并不存在的 up2x-denoise0.param 而直接失败。 */
+           realcugan 二进制的 -n 映射与 Usage 文案相反：实测 -n 0 才读
+           up2x-no-denoise.param/bin；-n -1 会去找并不存在的
+           up2x-conservative.param/bin，导致 GPU/CPU 两条路径 fopen 失败。 */
         String nativeDir = getApplicationInfo().nativeLibraryDir;
         File exe = new File(nativeDir, realsr ? "librealsr_ncnn.so" : "librealcugan_ncnn.so");
         /* 结果固定落各 attempt 自己的 result.png，成功后由 /__wow_ncnn/result.png
@@ -1276,7 +1125,6 @@ public class MainActivity extends Activity {
            GPU/CPU 两条路径用不同子目录，万一被强杀的 Vulkan 进程没及时退出，
            也不会写坏 CPU 降级那轮的 in/mid/result 文件。 */
         dropNcnnReadyFile();
-        clearLastResult();
 
         /* 4. 进度：realsr 每块打 %.2f%%，realcugan 每块打 TILE n。
            两者都是「每输入 tile 一行」，每遍块数 = ceil(W/tileN)*ceil(H/tileN)，
@@ -1296,24 +1144,12 @@ public class MainActivity extends Activity {
         }
         int total = 0;
         int tileN = ncnnTile > 0 ? ncnnTile : 64;
-        /* 系统可用内存偏紧时只收小本次分块，不改用户设置，降低单次推理峰值 */
-        try {
-          android.app.ActivityManager am =
-              (android.app.ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
-          if (am != null) {
-            android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
-            am.getMemoryInfo(mi);
-            if (mi.availMem < 512L * 1024 * 1024 && tileN > 32) tileN = 32;
-          }
-        } catch (Throwable ignore) {
-        }
         if (opt.outWidth > 0 && opt.outHeight > 0) {
           int tw = (opt.outWidth + tileN - 1) / tileN;
           int th = (opt.outHeight + tileN - 1) / tileN;
           total = tw * th * passes;
         }
         int exit = -1;
-        boolean timedOut = false;
         File curIn = inFile;
         int tiles = 0;
         /* 非 progress 行存进错误缓冲，失败时能拿到真实报错 */
@@ -1324,10 +1160,10 @@ public class MainActivity extends Activity {
            驱动兼容问题直接甩给用户。 */
         String firstErr = null;
         int usedGpu = 0;
-        int maxAttempts = ncnnGpuUnstable ? 1 : 2;
-        for (int attempt = 0; attempt < maxAttempts; attempt++) {
+        boolean lastValid = false;
+        for (int attempt = 0; attempt < 2; attempt++) {
           if (ncnnCancelled) break;
-          int gpu = (attempt == 0 && !ncnnGpuUnstable) ? 0 : -1;
+          int gpu = attempt == 0 ? 0 : -1;
           exit = -1;
           curIn = inFile;
           tiles = 0;
@@ -1355,7 +1191,7 @@ public class MainActivity extends Activity {
               args.add("-s"); args.add("2");
             } else {
               args.add("-s"); args.add("2");
-              args.add("-n"); args.add("-1");
+              args.add("-n"); args.add("0");
             }
 
             ProcessBuilder pb = new ProcessBuilder(args);
@@ -1369,36 +1205,6 @@ public class MainActivity extends Activity {
             if (br != null) br.close();
             br = new BufferedReader(new InputStreamReader(proc.getInputStream()));
             ncnnBr = br;
-            /* 无输出看门狗：Vulkan 驱动可能卡在某个 tile 上既不输出也不退出，
-               90 秒没有任何 stdout 行就强杀；更常见的是 -g 0 在 0% 初始化阶段
-               直接挂死，连第一条 TILE 都打不出来，30 秒即判死并降级 CPU。 */
-            final long[] lastLineMs = new long[]{System.currentTimeMillis()};
-            final java.util.concurrent.atomic.AtomicInteger tilesSeen =
-                new java.util.concurrent.atomic.AtomicInteger(0);
-            final boolean[] stopWatch = new boolean[]{false};
-            final boolean[] stalledOut = new boolean[]{false};
-            Thread watchdog = new Thread(new Runnable() {
-              @Override public void run() {
-                while (!stopWatch[0] && !ncnnCancelled) {
-                  try { Thread.sleep(3000); } catch (InterruptedException ie) { return; }
-                  long quiet = System.currentTimeMillis() - lastLineMs[0];
-                  boolean gpuStuckAtInit = gpu == 0 && tilesSeen.get() == 0
-                      && quiet > NCNN_GPU_INIT_MS;
-                  if (quiet > NCNN_STALL_MS || gpuStuckAtInit) {
-                    stalledOut[0] = true;
-                    if (gpu == 0) ncnnGpuUnstable = true;
-                    Diag.warn("Infer", (gpuStuckAtInit ? "GPU 初始化无进度" : "推理长时间无输出")
-                        + "，强杀后降级 CPU " + model + " gpu=" + gpu, null);
-                    /* 通知页面停掉按时间假爬升的进度环，并说明正在切 CPU */
-                    ncnnPush("window.__wowNcnnFallback&&window.__wowNcnnFallback()");
-                    proc.destroyForcibly();
-                    return;
-                  }
-                }
-              }
-            });
-            watchdog.setDaemon(true);
-            watchdog.start();
             String line;
             /* 取消时子进程被 destroy、ncnnBr 被 cancel 线程关闭，阻塞中的 readLine
                会抛 IOException（read interrupted by close() on another thread）。
@@ -1407,11 +1213,10 @@ public class MainActivity extends Activity {
               try {
                 line = br.readLine();
               } catch (java.io.IOException ie) {
-                if (ncnnCancelled || stalledOut[0]) line = null;
+                if (ncnnCancelled) line = null;
                 else throw ie;
               }
               if (line == null) break;
-              lastLineMs[0] = System.currentTimeMillis();
               int pct = -1;
               int ti = line.indexOf("TILE ");
               if (ti >= 0 && total > 0) {              tiles++;
@@ -1430,7 +1235,6 @@ public class MainActivity extends Activity {
                   } catch (NumberFormatException ignore) { }
                 }
               }
-              if (pct >= 0) tilesSeen.set(tiles);
               if (pct < 0) {
                 if (errLines.size() >= 20) errLines.pollFirst();
                 errLines.addLast(line);
@@ -1440,47 +1244,28 @@ public class MainActivity extends Activity {
                 ncnnPush("window.__wowNcnnProgress&&window.__wowNcnnProgress(" + pct + ")");
               }
             }
-            stopWatch[0] = true;
-            watchdog.interrupt();
-            boolean settled = true;
-            if (stalledOut[0] || ncnnCancelled) {
-              /* 看门狗强杀或用户取消后最多再等 5 秒收尸，别跟着 10 分钟总超时
-                 耗着；卡在 GPU 内核态的进程可能一时不死，补一次强杀并记录，
-                 下一轮用独立子目录，不受它影响 */
+            /* 取消后子进程可能一时不肯退，最多再等 5 秒收尸并补一次强杀 */
+            if (ncnnCancelled) {
+              boolean settled;
               try { settled = proc.waitFor(5000L, TimeUnit.MILLISECONDS); }
               catch (InterruptedException ie) { settled = false; Thread.currentThread().interrupt(); }
               if (!settled) {
                 try { proc.destroyForcibly(); } catch (Throwable ignore) {}
-                Diag.warn("Infer", "强杀后子进程仍未退出，改在独立目录重试 " + model, null);
+                Diag.warn("Infer", "取消后子进程仍未退出，改在独立目录重来 " + model, null);
               }
             }
-            try {
-              if (!settled || !proc.waitFor(NCNN_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
-                timedOut = true;
-                proc.destroyForcibly();
-                proc.waitFor(2000, TimeUnit.MILLISECONDS);
-              }
-            } catch (InterruptedException ie) {
-              timedOut = true;
-              proc.destroyForcibly();
-              Thread.currentThread().interrupt();
-            }
-            exit = timedOut ? -1 : proc.exitValue();
-            if (timedOut) {
-              errLines.addLast("timeout");
-              if (stalledOut[0]) errLines.addLast("stalled");
-              break;
-            }
-            if (exit != 0) {
-              if (stalledOut[0]) errLines.addLast("stalled");
-              break;
-            }
+            exit = proc.waitFor();
+            if (exit != 0) break;
             curIn = stepOut;
           }
           if (ncnnCancelled) break;
           int expectW = opt.outWidth * (1 << passes);
           int expectH = opt.outHeight * (1 << passes);
-          if (exit == 0 && validResultImage(outFile, inFile, errLines, expectW, expectH)) {
+          /* 每轮只做一次像素校验：结果 PNG 解码一次要读整张图，
+             过去在 attempt 内和最终封装时各校验一次，成功图被解码翻倍，
+             大图直接多花一两秒。这里把当轮判定留到下面复用。 */
+          lastValid = exit == 0 && validResultImage(outFile, inFile, errLines, expectW, expectH);
+          if (lastValid) {
             usedGpu = gpu;
             break;
           }
@@ -1491,9 +1276,6 @@ public class MainActivity extends Activity {
             StringBuilder eb = new StringBuilder("ncnn exit=" + exit);
             for (String el : errLines) eb.append(" | ").append(el);
             firstErr = eb.toString().substring(0, Math.min(eb.length(), 300));
-            /* 这台设备的 Vulkan 路径已证实不可用，本进程后续直接走 CPU，
-               避免每张图都重复卡 30 秒再降级 */
-            if (gpu == 0) ncnnGpuUnstable = true;
           }
           /* 清掉本轮半成品，防止下一次尝试或后续读取撞上旧结果 */
           if (outFile.exists()) outFile.delete();
@@ -1509,8 +1291,7 @@ public class MainActivity extends Activity {
         if (ncnnCancelled) {
           o.put("ok", false);
           o.put("error", "cancelled");
-        } else if (exit == 0 && validResultImage(outFile, inFile, errLines,
-            opt.outWidth * (1 << passes), opt.outHeight * (1 << passes))) {
+        } else if (lastValid) {
           /* 只回一个站内 URL（几十字节），PNG 本体由 shouldInterceptRequest
              流式读文件。不把整张图读进 byte[]/Base64/JSON 字符串，避免 OOM。 */
           if (usedGpu < 0) {
@@ -1526,14 +1307,6 @@ public class MainActivity extends Activity {
               : "ncnn exit=" + exit);
           for (String el : errLines) eb.append(" | ").append(el);
           if (firstErr != null) eb.append(" | GPU 首次失败: ").append(firstErr);
-          /* 只有「驱动写出空图/编码失败/挂死」才记为原生不可用；
-             偶发 OOM 或子进程异常退出不永久降级，换张小图或重启还能再试 */
-          boolean broken = exit == 0;
-          for (String el : errLines) {
-            String low = el == null ? "" : el.toLowerCase(java.util.Locale.ROOT);
-            if (low.contains("encode image") || low.contains("stalled")) broken = true;
-          }
-          if (broken) markNativeUnstable(model);
           o.put("ok", false);
           o.put("error", eb.toString().substring(0, Math.min(eb.length(), 600)));
         }
@@ -2004,13 +1777,18 @@ public class MainActivity extends Activity {
       if (dot <= 0) return plain(404, "Not Found");
       String id = safeFileName(tail.substring(0, dot));
       String ext = safeFileName(tail.substring(dot + 1));
+      /* 老版本索引把后缀写成 "upscaled.png"，historyList/historyLoad 都已兼容，
+         大图流式入口漏了这层归一化会让旧历史项点开 404 */
+      if ("upscaled.png".equals(ext)) ext = "png";
       if (!validHistId(id) || !("png".equals(ext) || "webp".equals(ext))) return plain(404, "Not Found");
       org.json.JSONArray a = histIndex();
       boolean found = false;
       for (int i = 0; i < a.length(); i++) {
         JSONObject o = a.optJSONObject(i);
-        if (o != null && id.equals(o.optString("id"))
-            && ext.equals(safeFileName(o.optString("ext", "png")))) { found = true; break; }
+        if (o == null || !id.equals(o.optString("id"))) continue;
+        String iext = safeFileName(o.optString("ext", "png"));
+        if ("upscaled.png".equals(iext)) iext = "png";
+        if (ext.equals(iext)) { found = true; break; }
       }
       if (!found) return plain(404, "Not Found");
       File f = safeHistFile(histDir(), id + "." + ext);
@@ -2230,11 +2008,7 @@ public class MainActivity extends Activity {
         String h = u.getHost();
         if (h == null) return L10n.t(MainActivity.this, "err_host_not_allowed", "url", "");
         h = h.toLowerCase(Locale.US);
-        boolean ok = false;
-        for (String host : OPEN_HOSTS) {
-          if (h.equals(host) || h.endsWith("." + host)) { ok = true; break; }
-        }
-        if (!ok) return L10n.t(MainActivity.this, "err_host_not_allowed", "url", h);
+        if (!allowedOpenHost(h)) return L10n.t(MainActivity.this, "err_host_not_allowed", "url", h);
         Intent i = new Intent(Intent.ACTION_VIEW, u);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         startActivity(i);
@@ -3456,12 +3230,19 @@ public class MainActivity extends Activity {
     if (sigStat[1] > 0) {
       Diag.warn("Update", "清单签名读取失败 " + sigStat[1] + " 条，按兼容模式继续", null);
     }
+    /* 已拿到可用清单时，单条代理 DNS 失败、无签名清单被安全过滤都是预期内的
+       容错，降 INFO 留本机日志，别在诊断页刷黄色 WARN；四条全断才按故障 WARN。 */
+    boolean haveManifest = bestVerified != null || bestCompat != null;
     if (srcFail > 0) {
-      Diag.warn("Update", "清单源失败 " + srcFail + "/" + submitted + " 条: "
-          + shortReason(firstFail), null);
+      String msg = "清单源失败 " + srcFail + "/" + submitted + " 条: "
+          + shortReason(firstFail);
+      if (haveManifest) Diag.info("Update", msg + "（已采用可用清单）");
+      else Diag.warn("Update", msg, null);
     }
     if (compatDrop > 0) {
-      Diag.warn("Update", "忽略 " + compatDrop + " 条不符合兼容条件的无签名清单", null);
+      String msg = "忽略 " + compatDrop + " 条不符合兼容条件的无签名清单";
+      if (haveManifest) Diag.info("Update", msg + "（已采用可用清单）");
+      else Diag.warn("Update", msg, null);
     }
 
     /* 已验签清单绝对优先；只有一条已验签都没有，才退回官方无签名兼容清单。
@@ -3651,6 +3432,21 @@ public class MainActivity extends Activity {
     }
   }
 
+  /* openUrl 桥与 WebView 导航拦截共用的外链白名单 */
+  private static boolean allowedOpenUri(Uri u) {
+    if (u == null || !"https".equalsIgnoreCase(u.getScheme())
+        || u.getUserInfo() != null || u.getHost() == null) return false;
+    return allowedOpenHost(u.getHost().toLowerCase(Locale.US));
+  }
+
+  private static boolean allowedOpenHost(String h) {
+    if (h == null) return false;
+    for (String host : OPEN_HOSTS) {
+      if (h.equals(host) || h.endsWith("." + host)) return true;
+    }
+    return false;
+  }
+
   private static boolean allowedHost(URL u) {
     if (u == null || !"https".equalsIgnoreCase(u.getProtocol())) return false;
     String h = u.getHost();
@@ -3701,10 +3497,14 @@ public class MainActivity extends Activity {
       long got = 0;
       long last = 0;
       int n;
+      /* 硬上限：分块/动态响应不给 Content-Length 时，不能让失控或恶意源
+         一直写满内部存储；清单 expect 加 1MB 余量，缺失时兜底 200MB */
+      long maxBytes = expect > 0 ? expect + 1024L * 1024 : 200L * 1024 * 1024;
       while ((n = in.read(buf)) > 0) {
         got += n;
-        if (total > 0 && got > total) {
-          throw new IOException(L10n.t("err_download_overflow", "got", got, "total", total));
+        if (got > maxBytes || (total > 0 && got > total)) {
+          throw new IOException(L10n.t("err_download_overflow",
+              "got", got, "total", total > 0 ? total : maxBytes));
         }
         fo.write(buf, 0, n);
         long now = System.currentTimeMillis();
@@ -4677,26 +4477,29 @@ public class MainActivity extends Activity {
         }
       }
     }
-    if (pendingInstall == null) return;
-    File apk = pendingInstall;
-    boolean allowed = Build.VERSION.SDK_INT < 26
-        || getPackageManager().canRequestPackageInstalls();
-    if (allowed) {
-      pendingInstall = null;
-      pendingInstallNotified = false;
-      prefs().edit().remove(K_PENDING_APK).apply();
-      installApk(apk);
-    } else {
-      /* 从系统开关页回来但还没给权限：保留包与待安装标记，等用户授完权
-         再回前台直接接着装，不用重下十几 MB；错误提示只发一次，避免反复切
-         前后台时一直弹失败。保留期间 isProtectedApk 也会护住这个文件。 */
-      if (!pendingInstallNotified) {
-        pendingInstallNotified = true;
-        emit("error", errOf("install", new IOException(L10n.t(MainActivity.this, "err_unknown_source"))));
+    if (pendingInstall != null) {
+      File apk = pendingInstall;
+      boolean allowed = Build.VERSION.SDK_INT < 26
+          || getPackageManager().canRequestPackageInstalls();
+      if (allowed) {
+        pendingInstall = null;
+        pendingInstallNotified = false;
+        prefs().edit().remove(K_PENDING_APK).apply();
+        installApk(apk);
+      } else {
+        /* 从系统开关页回来但还没给权限：保留包与待安装标记，等用户授完权
+           再回前台直接接着装，不用重下十几 MB；错误提示只发一次，避免反复切
+           前后台时一直弹失败。保留期间 isProtectedApk 也会护住这个文件。 */
+        if (!pendingInstallNotified) {
+          pendingInstallNotified = true;
+          emit("error", errOf("install", new IOException(L10n.t(MainActivity.this, "err_unknown_source"))));
+        }
       }
     }
     /* 系统安装器返回后检查是否真的装上了：装成功就收尾并清同版本残留；
-       用户取消则保留已下好的包供下次直接复用，不重复下载 */
+       用户取消则保留已下好的包供下次直接复用，不重复下载。
+       这段必须在 pendingInstall 为空时也执行——正常安装路径 installApk()
+       不会设置 pendingInstall，早期直接 return 会让收尾永远不会触发。 */
     String active = activeInstallPath;
     if (active != null) {
       File af = new File(active);

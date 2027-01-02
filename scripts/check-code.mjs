@@ -436,9 +436,8 @@ for (const wf of ["code-check.yml", "diag-issues.yml"]) {
 }
 has("H5 议题标题二次过滤不可信上报", "scripts/diag-sync.mjs",
   ["safeFence(safeCell(row.msg, 48))", "replace(/[`~<>#]/g, \"\")"]);
-has("H6 ncnn 子进程超时强杀", "android-app/app/src/main/java/com/wow/upscale/MainActivity.java",
-  ["NCNN_TIMEOUT_MS = 10 * 60 * 1000L", "proc.waitFor(NCNN_TIMEOUT_MS, TimeUnit.MILLISECONDS)",
-   "errLines.addLast(\"timeout\")"]);
+has("H6 原生推理取消可中断阻塞读端", "android-app/app/src/main/java/com/wow/upscale/MainActivity.java",
+  ["ncnnBr = br;", "BufferedReader r = ncnnBr;", "p.destroyForcibly();"]);
 let deskTestOk = true;
 try { execFileSync(process.execPath, ["scripts/test-desktop.mjs"], { cwd: ROOT, stdio: "pipe" }); }
 catch (e) { deskTestOk = false; fails.push("H7 桌面端回归测试: " + String(e.stderr || e).slice(0, 200)); }
@@ -748,7 +747,8 @@ ok("H54 清单 .sig 404/410 降为 INFO，签名与并发源失败按轮次汇�
   && java.includes('((HttpStatusException) e).code == 404')
   && java.includes('Diag.info("Update", "清单未附带签名 " + sigStat[0] + " 条，按兼容模式继续");')
   && java.includes('Diag.warn("Update", "清单签名读取失败 " + sigStat[1] + " 条，按兼容模式继续", null);')
-  && java.includes('Diag.warn("Update", "清单源失败 " + srcFail + "/" + submitted')
+  && java.includes('Diag.warn("Update", msg, null);')
+  && java.includes('if (haveManifest) Diag.info("Update", msg + "（已采用可用清单）");')
   && !java.includes('Diag.warn("Update", "清单源失败: " + e.getMessage()')
   && !java.includes('Diag.warn("Update", "清单未附带签名或签名读取失败'));
 
@@ -868,24 +868,20 @@ ok("H70 历史删除两阶段原子：先隔离、原子写索引、再清隔离
   && java.includes('File q = new File(dir, ".trash-" + n);')
   && java.includes('if (!histTrashCleaned) {'));
 
-ok("H71 页面重建后恢复已取走的推理结果",
-  java.includes('private volatile String ncnnLastJson = null;')
-  && java.includes('public synchronized String ncnnLastResult()')
-  && java.includes('o.put("lastResultReady", lastReady);')
-  && tools.includes('function recoverNcnnLast()')
-  && tools.includes('} else if (st.lastResultReady && !state.busy) {')
-  && tools.includes('} else if (st.lastResultReady) {'));
+ok("H71 只接住仍在跑/刚算完未取走的结果，启动时不再自动铺出上次已取走的图片",
+  java.includes('o.put("resultReady", ncnnResultJson != null);')
+  && tools.includes('function recoverNcnnDone()')
+  && tools.includes('if (st.resultReady && !st.running) recoverNcnnDone();')
+  && !tools.includes('recoverNcnnLast')
+  && !tools.includes('st.lastResultReady'));
 
-ok("H72 进程重建后从 filesDir+SP 恢复已取走结果，新一轮/取消同步作废",
-  java.includes('private static final String K_LAST_NCNN_JSON = "last_ncnn_result";')
-  && java.includes('private static final long LAST_NCNN_MAX_BYTES = 150L * 1024 * 1024;')
-  && java.includes('private File persistLastResult(File src)')
-  && java.includes('if (src.renameTo(dst)) return dst;')
-  && java.includes('private void clearLastResult()')
-  && java.includes('private void restoreLastResult()')
-  && java.includes('bridge.restoreLastResult();')
-  && (java.match(/clearLastResult\(\);/g) || []).length >= 4
-  && java.includes('o.put("url", HOST + "/__wow_ncnn/result.png?t=" + kept.lastModified());'));
+ok("H72 移除上次结果持久化与启动自动恢复，结果只活在当前一轮",
+  !java.includes('K_LAST_NCNN_JSON')
+  && !java.includes('persistLastResult')
+  && !java.includes('restoreLastResult')
+  && !java.includes('ncnnLastResult')
+  && !java.includes('last-result.png')
+  && !tools.includes('ncnnLastResult'));
 
 ok("H73 清缓存保护未保存的结果图，已持久化结果在 filesDir 不受影响",
   java.includes('boolean rfInCache = false;')
@@ -903,10 +899,10 @@ ok("H75 CUGAN/ESRGAN 进度按每 tile 一行估算，去掉错误的 5 遍乘�
   && !java.includes('passes * 5')
   && !java.includes('CUGAN -c 1 是 5 遍'));
 
-ok("H76 ncnnStartEx 仅接受 2/4 倍，-n -1 与随包 no-denoise 模型匹配",
+ok("H76 ncnnStartEx 仅接受 2/4 倍，-n 0 与随包 no-denoise 模型匹配",
   java.includes('|| (scale != 2 && scale != 4))')
-  && java.includes('args.add("-n"); args.add("-1");')
-  && !java.includes('args.add("-n"); args.add("0");'));
+  && java.includes('args.add("-n"); args.add("0");')
+  && !java.includes('args.add("-n"); args.add("-1");'));
 
 /* _appbundle/ 是 .gitignore 的本地构建缓存，CI 干净检出时不存在，不能作为断言前提 */
 const upscaleCopies = [
@@ -937,70 +933,59 @@ ok("H79 桌面端安全响应头与诊断扩展脱敏、字段长度上限",
       "Pattern PHONE_CN", "private static String clip(String s, int max)",
       "clip(tag == null ? \"-\" : tag, 64)"]
     .every((n) => diag.includes(n)));
-ok("H80 原生推理像素预算、低内存降分块、SAF 回退提示与安装完成收尾",
+ok("H80 原生推理像素预算、不擅自缩分块、SAF 回退提示与安装完成收尾",
   java.includes("maxSide > 16384 || pixels > 100_000_000L")
-  && java.includes("mi.availMem < 512L * 1024 * 1024 && tileN > 32")
+  && !java.includes("mi.availMem")
   && java.includes("localVersionCode() >= target")
   && java.includes("toast_dir_fallback")
   && Object.keys(ni18n).every((l) => typeof ni18n[l].toast_dir_fallback === "string"
       && typeof ni18n[l].err_infer_too_large === "string"
       && ni18n[l].err_infer_too_large.includes("{w}")));
-ok("H81 原生结果校验非空白并触发 CPU 降级，恢复时清理旧空白图",
+ok("H81 原生结果校验非空白并触发 CPU 降级，新一轮/取消清理旧结果残留",
   java.includes('private static boolean imagePixels(File f, boolean[] uniformOut, boolean[] transparentOut)')
   && java.includes('private boolean validResultImage(File out, File input,')
-  && java.includes('if (exit == 0 && validResultImage(outFile, inFile, errLines, expectW, expectH))')
+  && java.includes('lastValid = exit == 0 && validResultImage(outFile, inFile, errLines, expectW, expectH);')
+  && java.includes('} else if (lastValid) {')
   && java.includes('blank output (GPU/CPU 均未产出有效图片，可在设置中关闭 GPU 重试)')
-  && java.includes('上次结果图空白或损坏，已清理')
+  && java.includes('dropNcnnReadyFile();')
   && tools.includes('if (!bmp || bmp.width < 1 || bmp.height < 1) throw new Error("blank output");')
   && tools.includes('sigsegv|stalled|blank output/')
   && toolsGen.includes('if (!bmp || bmp.width < 1 || bmp.height < 1) throw new Error("blank output");')
   && toolsGen.includes('sigsegv|stalled|blank output/'));
 
-ok("H82 无输出看门狗降级 CPU、取消可关闭阻塞读端且取消按钮不提前消失",
-  java.includes('private static final long NCNN_STALL_MS = 90 * 1000L;')
-  && java.includes('private volatile BufferedReader ncnnBr = null;')
+ok("H82 取消可关闭阻塞读端且取消按钮不提前消失",
+  java.includes('private volatile BufferedReader ncnnBr = null;')
   && java.includes('ncnnBr = br;')
   && java.includes('BufferedReader r = ncnnBr;')
-  && java.includes('stalledOut[0] = true;')
   && java.includes('if (ncnnBr == br) ncnnBr = null;')
   && tools.includes('if (cancelBtn) { cancelBtn.hidden = !on; cancelBtn.disabled = false; }')
   && tools.includes('if (cancelBtn) cancelBtn.disabled = true;')
   && tools.includes('setTimeout(function () {')
   && toolsGen.includes('if (cancelBtn) cancelBtn.disabled = true;'));
-ok("H83 GPU 0% 初始化快速降级与进程内 Vulkan 不稳定记忆",
-  java.includes('private static final long NCNN_GPU_INIT_MS = 30 * 1000L;')
-  && java.includes('private volatile boolean ncnnGpuUnstable = false;')
-  && java.includes('int maxAttempts = ncnnGpuUnstable ? 1 : 2;')
-  && java.includes('gpu == 0 && tilesSeen.get() == 0')
-  && java.includes('if (gpu == 0) ncnnGpuUnstable = true;'));
-ok("H84 推理链路彻底加固：独立 attempt 目录、降级提示、取消早退与纯色残留清理",
+ok("H83 原生推理固定 GPU→CPU 两轮，无看门狗与 Vulkan 不稳定记忆",
+  java.includes('for (int attempt = 0; attempt < 2; attempt++)')
+  && java.includes('int gpu = attempt == 0 ? 0 : -1;')
+  && !/NCNN_(STALL|GPU_INIT|TIMEOUT)_MS|ncnnGpuUnstable|K_NATIVE_UNSTABLE_PREFIX/.test(java)
+  && !/stalledOut|tilesSeen|watchdog/.test(java));
+ok("H84 推理链路保留独立目录、取消早退与纯色输出判定",
   java.includes('File dir = new File(baseDir, "a" + attempt);')
   && java.includes('if (ncnnCancelled) throw new IOException("cancelled");')
-  && java.includes('ncnnPush("window.__wowNcnnFallback&&window.__wowNcnnFallback()");')
-  && java.includes('if (!imagePixels(f, u, t) || t[0] || u[0])')
-  && java.includes('强杀后子进程仍未退出，改在独立目录重试')
-  && java.includes('if (stalledOut[0] || ncnnCancelled)')
+  && java.includes('if (!imagePixels(input, inU, inT) || !inU[0]) return false;')
   && java.includes('沿父目录链判断是否在受保护范围内')
-  && tools.includes('window.__wowNcnnFallback = function () {')
   && tools.includes('var cancelTick = setInterval(function () {')
-  && tools.includes('if (tries < 5) {')
-  && toolsGen.includes('window.__wowNcnnFallback = function () {')
-  && (i18n.match(/infer_gpu_fallback:/g) || []).length === 11);
-ok("H85 原生双路径失败自动兜底本地 WASM，不让设备卡在显卡报错",
+  && tools.includes('if (tries < 5) {'));
+ok("H85 不自动切 WASM 兼容引擎，仅网页版或用户关 GPU 时走 WASM",
   tools.includes('function runWasm() {')
-  && tools.includes('state.wasmFallback = true;')
-  && tools.includes('runWasm();')
-  && tools.includes('state.wasmFallback = false;')
   && toolsGen.includes('function runWasm() {')
-  && toolsGen.includes('state.wasmFallback = true;')
-  && tools.includes('兼容模式继续…'));
-ok("H86 原生双路径失败按模型与版本记忆并直接切 WASM，失败降级留日志",
-  java.includes('private static final String K_NATIVE_UNSTABLE_PREFIX = "native_unstable_v1_"')
-  && java.includes('private boolean nativeUnstable(String model)')
-  && java.includes('private void markNativeUnstable(String model)')
-  && java.includes('if (nativeUnstable(model)) return "native_unavailable";')
-  && java.includes('if (broken) markNativeUnstable(model);')
-  && tools.includes('console.warn("upscale native failed, switching to compatible wasm:",'));
+  && !/wasmFallback|__wowNcnnFallback|infer_gpu_fallback|switching to compatible wasm/.test(tools)
+  && !/wasmFallback|__wowNcnnFallback|infer_gpu_fallback|switching to compatible wasm/.test(toolsGen)
+  && !i18n.includes('infer_gpu_fallback:')
+  && !java.includes('native_unavailable'));
+ok("H86 未保留 GPU 失败持久化记忆与总超时强杀",
+  !java.includes('nativeUnstable(')
+  && !java.includes('markNativeUnstable(')
+  && java.includes('exit = proc.waitFor();')
+  && !java.includes('NCNN_TIMEOUT_MS'));
 ok("H87 WASM 放大倍数与随包 2× 模型一致（RealESRGAN/CUGAN 均为 2×）",
   upscaleCopies.every((f) => {
     const s = read(f);
@@ -1009,11 +994,62 @@ ok("H87 WASM 放大倍数与随包 2× 模型一致（RealESRGAN/CUGAN 均为 2�
         && !s.includes('animevideov3_x2_256.onnx`,tileSize:256,upscaleFactor:4');
   })
   && tools.includes('var FACTOR = { RealESRGAN: 2, RealCUGAN: 2 };'));
-ok("H88 降级提示常驻可见且收尾清理",
-  tools.includes('tip(window.__wowI18n ? window.__wowI18n.t("infer_gpu_fallback")')
-  && tools.includes('if (!state.wasmFallback) tip("");')
-  && tools.includes('if (state.wasmFallback) tip("");')
-  && toolsGen.includes('tip(window.__wowI18n ? window.__wowI18n.t("infer_gpu_fallback")'));
+ok("H88 进度条只跟真实进度，无时间假爬升与降级提示",
+  !tools.includes('progressMode(')
+  && !toolsGen.includes('progressMode(')
+  && !tools.includes('function tip(')
+  && !toolsGen.includes('function tip('));
+ok("H89 正常退出的 ExitInfo（含厂商 o-stop、status=0）记 INFO 不误报 WARN",
+  diag.includes('boolean benign = status == 0 && (reason == 13 /* OTHER */')
+  && diag.includes('else if (benign) info("ExitInfo", r[2]);')
+  && diag.includes('String.valueOf(ei.getStatus())});'));
+ok("H90 进度环跟随真实 TILE 进度并短促补满 100%，完成时撤掉「增强中」且无假爬升",
+  tools.includes('var step = Math.max(0.4, gap * 0.28) * Math.min(4, dt / 16);')
+  && tools.includes('function finishProgress() {')
+  && tools.includes('if (progSay) progSay.textContent = "";')
+  && tools.includes('Math.max(4, gap * 0.3) * Math.min(3, dt / 16)')
+  && (tools.match(/finishProgress\(\);/g) || []).length === 3
+  && !tools.includes('progressMode(')
+  && toolsGen.includes('function finishProgress() {')
+  && toolsGen.includes('if (progSay) progSay.textContent = "";'));
+ok("H91 安装完成收尾不被 pendingInstall 为空提前短路",
+  java.includes('if (pendingInstall != null) {')
+  && !java.includes('if (pendingInstall == null) return;')
+  && java.includes('String active = activeInstallPath;'));
+ok("H92 原生版 pagehide 不清空画布与已选图，切后台再回来结果不丢",
+  tools.includes('if (nativeReady()) return;\n    freeCanvas();')
+  && toolsGen.includes('if (nativeReady()) return;\n    freeCanvas();'));
+ok("H93 取消 40 秒兜底复位同时释放常亮锁与通知栏进度",
+  tools.includes('busy(false);\n      notify(-1);\n      state.busy = false; state.cancelled = false;')
+  && toolsGen.includes('busy(false);\n      notify(-1);\n      state.busy = false; state.cancelled = false;'));
+ok("H94 原生结果像素校验每轮只做一次，避免成功图重复解码",
+  (java.match(/validResultImage\(/g) || []).length === 2
+  && java.includes('} else if (lastValid) {'));
+ok("H95 旧历史 upscaled.png 后缀在流式大图入口同样归一化",
+  java.includes('if ("upscaled.png".equals(ext)) ext = "png";')
+  && java.includes('String iext = safeFileName(o.optString("ext", "png"));'));
+ok("H96 推理期间不再每秒空转只调 say(\"\") 的死定时器",
+  !tools.includes('var timer = setInterval(')
+  && !toolsGen.includes('var timer = setInterval('));
+ok("H97 WebView 外链导航与 openUrl 桥共用域名白名单，禁止 JS 直接导航绕过",
+  java.includes('if (allowedOpenUri(u)) {')
+  && java.includes('private static boolean allowedOpenUri(Uri u)')
+  && java.includes('private static boolean allowedOpenHost(String h)')
+  && java.includes('if (!allowedOpenHost(h)) return L10n.t(MainActivity.this, "err_host_not_allowed", "url", h);'));
+ok("H98 APK 下载设硬字节上限，分块响应无 Content-Length 也不会写满存储",
+  java.includes('long maxBytes = expect > 0 ? expect + 1024L * 1024 : 200L * 1024 * 1024;')
+  && java.includes('if (got > maxBytes || (total > 0 && got > total))'));
+ok("H99 桌面本地服务 realpath 校验软链，web 目录内符号链接无法读取外部文件",
+  desktopMain.includes('fs.realpathSync(ROOT)')
+  && desktopMain.includes('fs.realpath(file, (rpErr, real) => {')
+  && desktopMain.includes('res.writeHead(403).end("forbidden symlink");'));
+ok("H100 桌面外链仅白名单 https，window.open/导航不能借 shell.openExternal 打开任意站",
+  desktopMain.includes('const OPEN_HOSTS = ["github.com", "afdian.com", "wow-d9s.pages.dev", "wow-blog.app.workbuddy.host"];')
+  && desktopMain.includes('if (u.protocol !== "https:" || u.username || u.password) return false;')
+  && (desktopMain.match(/if \(allowedExternal\(url\)\) shell\.openExternal\(url\);/g) || []).length === 2);
+ok("H101 诊断脱敏覆盖 secret/password/sig 等查询与 JSON 敏感字段",
+  diag.includes('sharecode|secret|client_secret|password|passwd|sig|signature|auth')
+  && diag.includes('apiKey|api_key|authorization|x-api-key|secret|client_secret|password|passwd|token|access_token'));
 
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(`回归断言: ${pass} 通过, ${fails.length} 失败`);

@@ -148,17 +148,20 @@ for (const bad of [
 }
 assert.equal((await get("/tools/upscale/no-such-file.js")).status, 404);
 
-/* 3. window.open 弹窗：本地放行、外站交系统浏览器、非 HTTP 拒绝 */
+/* 3. window.open 弹窗：本地放行、白名单外站交系统浏览器、其余拒绝 */
 assert.equal(openHandler({ url: `http://127.0.0.1:${port}/tools/upscale/` }).action, "allow");
 assert.equal(openHandler({ url: "https://example.com/" }).action, "deny");
-assert.ok(external.includes("https://example.com/"));
+assert.equal(openHandler({ url: "https://github.com/JM508/Improvedimagequality" }).action, "deny");
+assert.ok(external.includes("https://github.com/JM508/Improvedimagequality"));
+assert.ok(!external.includes("https://example.com/"), "非白名单外站不应交给系统浏览器");
 const before = external.length;
-for (const bad of ["javascript:alert(1)", "file:///etc/passwd", "data:text/html,hi"]) {
-  assert.equal(openHandler({ url: bad }).action, "deny", `非 HTTP(S) 应拒绝: ${bad}`);
+for (const bad of ["javascript:alert(1)", "file:///etc/passwd", "data:text/html,hi",
+                   "https://github.com@evil.example/"]) {
+  assert.equal(openHandler({ url: bad }).action, "deny", `危险地址应拒绝: ${bad}`);
 }
-assert.equal(external.length, before, "非 HTTP(S) 不应交给系统浏览器");
+assert.equal(external.length, before, "危险地址不应交给系统浏览器");
 
-/* 4. 主框架导航：本地放行、外站阻止并交系统浏览器、file: 直接阻止 */
+/* 4. 主框架导航：本地放行、白名单外站阻止并交系统浏览器、其余直接阻止 */
 assert.equal(navHandlers.length, 1);
 const nav = navHandlers[0];
 let prevented = false;
@@ -168,8 +171,11 @@ const extBefore = external.length;
 prevented = false;
 nav({ preventDefault() { prevented = true; } }, "https://evil.example/");
 assert.equal(prevented, true, "外站导航应阻止");
-assert.ok(external.includes("https://evil.example/"));
-assert.equal(external.length, extBefore + 1);
+assert.equal(external.length, extBefore, "非白名单外站不应交给系统浏览器");
+prevented = false;
+nav({ preventDefault() { prevented = true; } }, "https://github.com/JM508/Improvedimagequality");
+assert.equal(prevented, true, "白名单外站也应阻止在 WebView 内导航");
+assert.equal(external.length, extBefore + 1, "白名单外站应交系统浏览器");
 prevented = false;
 nav({ preventDefault() { prevented = true; } }, "file:///etc/passwd");
 assert.equal(prevented, true, "file: 导航应阻止");
