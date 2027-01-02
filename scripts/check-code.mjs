@@ -956,6 +956,18 @@ ok("H81 原生结果校验非空白并触发 CPU 降级，恢复时清理旧空�
   && toolsGen.includes('if (!bmp || bmp.width < 1 || bmp.height < 1) throw new Error("blank output");')
   && toolsGen.includes('sigsegv|blank output/'));
 
+ok("H82 无输出看门狗降级 CPU、取消可关闭阻塞读端且取消按钮不提前消失",
+  java.includes('private static final long NCNN_STALL_MS = 90 * 1000L;')
+  && java.includes('private volatile BufferedReader ncnnBr = null;')
+  && java.includes('ncnnBr = br;')
+  && java.includes('BufferedReader r = ncnnBr;')
+  && java.includes('stalledOut[0] = true;')
+  && java.includes('if (ncnnBr == br) ncnnBr = null;')
+  && tools.includes('if (cancelBtn) { cancelBtn.hidden = !on; cancelBtn.disabled = false; }')
+  && tools.includes('if (cancelBtn) cancelBtn.disabled = true;')
+  && tools.includes('setTimeout(function () {')
+  && toolsGen.includes('if (cancelBtn) cancelBtn.disabled = true;'));
+
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(`回归断言: ${pass} 通过, ${fails.length} 失败`);
 if (fails.length) {

@@ -197,7 +197,7 @@
     prog.auto = !!autoClimb;
   }
   function setCancelVisible(on) {
-    if (cancelBtn) cancelBtn.hidden = !on;
+    if (cancelBtn) { cancelBtn.hidden = !on; cancelBtn.disabled = false; }
   }
   function modelLabel() {
     return pickModel() === "RealESRGAN" ? "Real-ESRGAN" : "Real-CUGAN";
@@ -226,12 +226,21 @@
   function cancelRun() {
     if (!state.busy || state.cancelled) return;
     state.cancelled = true;
-    setCancelVisible(false);
+    /* 取消按钮留到原生确认结束再隐藏：此前一点就隐藏，
+       子进程卡住时进度停在半截、按钮也没了，看起来像死机 */
+    if (cancelBtn) cancelBtn.disabled = true;
     if (window.WowNative && typeof window.WowNative.ncnnCancel === "function") {
       try { window.WowNative.ncnnCancel(); } catch (e) {}
     }
-    say(window.__wowI18n ? window.__wowI18n.t("cancelled") : "已取消");
     notify(-1);
+    /* 兜底：原生回调若 8 秒内没来，强制复位界面，避免永久卡在取消态 */
+    setTimeout(function () {
+      if (!state.busy) return;
+      state.busy = false; state.cancelled = false;
+      setRunning(false); setCancelVisible(false); progress(0, false);
+      clearTaskMeta();
+      say(window.__wowI18n ? window.__wowI18n.t("cancelled") : "已取消");
+    }, 8000);
   }
   if (cancelBtn) cancelBtn.addEventListener("click", cancelRun);
   /* 计算期间别让屏幕熄灭：一旦熄屏，系统会把后台的页面冻住，
@@ -281,7 +290,7 @@
       }
       progress(0, false);
       state.busy = false; state.cancelled = false; setRunning(false);
-      clearTaskMeta();
+      setCancelVisible(false); clearTaskMeta();
       return;
     }
     var src = r.url || r.data;
@@ -308,7 +317,8 @@
       console.warn("recover result:", err);
       if (!isLast) say(friendlyInferError(err && err.message));
       progress(0, false);
-      state.busy = false; state.cancelled = false; setRunning(false); clearTaskMeta();
+      state.busy = false; state.cancelled = false; setRunning(false);
+      setCancelVisible(false); clearTaskMeta();
     });
   }
 

@@ -855,9 +855,14 @@ public class MainActivity extends Activity {
     /* 单轮子进程最长等 10 分钟：异常模型或驱动卡死时不再无限挂起，
        超时强杀后照旧走 CPU 降级，正常推理完全触不到这个上限。 */
     private static final long NCNN_TIMEOUT_MS = 10 * 60 * 1000L;
+    /* 单条推理路径连续 90 秒没有任何 stdout 输出即判驱动挂起，强杀后降级 CPU，
+       避免 Vulkan 卡在某个 tile 上一直等到 10 分钟总超时 */
+    private static final long NCNN_STALL_MS = 90 * 1000L;
     private volatile boolean ncnnBusy = false;
     private volatile boolean ncnnCancelled = false;
     private volatile Process ncnnProc = null;
+    /* 供 ncnnCancel 从别的线程关掉阻塞中的 readLine，使取消立即生效 */
+    private volatile BufferedReader ncnnBr = null;
     private volatile int ncnnTile = 64;
     /* 线程是否还在跑。busy 只在页面取走结果时才复位，页面重载或回调丢失时
        会一直停在 true，所以需要一个「真的还在算」的独立标志来区分 */
@@ -1108,6 +1113,12 @@ public class MainActivity extends Activity {
         try { p.destroy(); } catch (Throwable ignore) {}
         try { p.destroyForcibly(); } catch (Throwable ignore) {}
       }
+      /* 关键：readLine 可能正阻塞在子进程 stdout 上（驱动挂死或被强杀后管道未及时关闭），
+         从 cancel 线程直接关掉缓冲读端，立刻解除阻塞让 runNcnn 收尾并回 cancelled */
+      BufferedReader r = ncnnBr;
+      if (r != null) {
+        try { r.close(); } catch (Throwable ignore) {}
+      }
       return "ok";
     }
 
@@ -1318,19 +1329,41 @@ public class MainActivity extends Activity {
             int lastPct = -1;
             if (br != null) br.close();
             br = new BufferedReader(new InputStreamReader(proc.getInputStream()));
+            ncnnBr = br;
+            /* 无输出看门狗：Vulkan 驱动可能卡在某个 tile 上既不输出也不退出，
+               90 秒没有任何 stdout 行就强杀本路径，交给 attempt=1 的 CPU 重试。 */
+            final long[] lastLineMs = new long[]{System.currentTimeMillis()};
+            final boolean[] stopWatch = new boolean[]{false};
+            final boolean[] stalledOut = new boolean[]{false};
+            Thread watchdog = new Thread(new Runnable() {
+              @Override public void run() {
+                while (!stopWatch[0] && !ncnnCancelled) {
+                  try { Thread.sleep(3000); } catch (InterruptedException ie) { return; }
+                  if (System.currentTimeMillis() - lastLineMs[0] > NCNN_STALL_MS) {
+                    stalledOut[0] = true;
+                    Diag.warn("Infer", "推理长时间无输出，强杀后降级 CPU " + model
+                        + " gpu=" + gpu, null);
+                    proc.destroyForcibly();
+                    return;
+                  }
+                }
+              }
+            });
+            watchdog.setDaemon(true);
+            watchdog.start();
             String line;
-            /* 取消时子进程被 destroy，stdout 管道随之关闭，阻塞中的 readLine
-               会抛 InterruptedIOException（read interrupted by close() on
-               another thread）。这是取消的正常结果，不是故障：取消标志已置就
-               安静退出循环，别让它冒到外层 catch 里记成异常。 */
+            /* 取消时子进程被 destroy、ncnnBr 被 cancel 线程关闭，阻塞中的 readLine
+               会抛 IOException（read interrupted by close() on another thread）。
+               这是取消的正常结果，不是故障：取消标志已置就安静退出循环。 */
             while (true) {
               try {
                 line = br.readLine();
               } catch (java.io.IOException ie) {
-                if (ncnnCancelled) line = null;
+                if (ncnnCancelled || stalledOut[0]) line = null;
                 else throw ie;
               }
               if (line == null) break;
+              lastLineMs[0] = System.currentTimeMillis();
               int pct = -1;
               int ti = line.indexOf("TILE ");
               if (ti >= 0 && total > 0) {              tiles++;
@@ -1358,6 +1391,8 @@ public class MainActivity extends Activity {
                 ncnnPush("window.__wowNcnnProgress&&window.__wowNcnnProgress(" + pct + ")");
               }
             }
+            stopWatch[0] = true;
+            watchdog.interrupt();
             try {
               if (!proc.waitFor(NCNN_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
                 timedOut = true;
@@ -1372,9 +1407,13 @@ public class MainActivity extends Activity {
             exit = timedOut ? -1 : proc.exitValue();
             if (timedOut) {
               errLines.addLast("timeout");
+              if (stalledOut[0]) errLines.addLast("stalled");
               break;
             }
-            if (exit != 0) break;
+            if (exit != 0) {
+              if (stalledOut[0]) errLines.addLast("stalled");
+              break;
+            }
             curIn = stepOut;
           }
           if (ncnnCancelled) break;
@@ -1468,6 +1507,7 @@ public class MainActivity extends Activity {
         }
         ncnnPush("window.__wowNcnnDone&&window.__wowNcnnDone()");
       } finally {
+        if (ncnnBr == br) ncnnBr = null;
         if (br != null) {
           try { br.close(); } catch (Throwable ignore) {}
         }
