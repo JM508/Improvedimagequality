@@ -251,6 +251,10 @@ public class MainActivity extends Activity {
      PNG 本体落在 filesDir/ncnn/last-result.png（不属于缓存，清缓存不会删）。
      进程被系统回收重建后仍能把结果图重新绘回画布，不白算一轮。 */
   private static final String K_LAST_NCNN_JSON = "last_ncnn_result";
+  /* 某个模型的原生 GPU+CPU 路径在本机均失败时记下当前版本：
+     同版本内后续推理直接切包内 WASM 兼容引擎，不再每张先卡 GPU 再试 CPU；
+     升级版本后自动清零重探，避免旧设备永久放弃原生加速。 */
+  private static final String K_NATIVE_UNSTABLE_PREFIX = "native_unstable_v1_";
   private static final long LAST_NCNN_MAX_BYTES = 150L * 1024 * 1024;
   private File pendingInstall;
   private boolean pendingInstallNotified;
@@ -516,6 +520,25 @@ public class MainActivity extends Activity {
 
   private SharedPreferences prefs() {
     return getSharedPreferences(PREF, Context.MODE_PRIVATE);
+  }
+
+  /* 该模型在当前版本是否被证实原生通道不可用（见 K_NATIVE_UNSTABLE_PREFIX） */
+  private boolean nativeUnstable(String model) {
+    try {
+      String key = K_NATIVE_UNSTABLE_PREFIX + model;
+      return String.valueOf(localVersionCode()).equals(prefs().getString(key, ""));
+    } catch (Throwable ignore) {
+      return false;
+    }
+  }
+
+  private void markNativeUnstable(String model) {
+    try {
+      prefs().edit().putString(K_NATIVE_UNSTABLE_PREFIX + model,
+          String.valueOf(localVersionCode())).apply();
+      Diag.warn("Infer", "本机原生推理不可用，后续直接切 WASM 兼容引擎 " + model, null);
+    } catch (Throwable ignore) {
+    }
   }
 
   /* 把 tree URI 翻成文件管理里看到的那一段：primary:Download/图 → 下载/图。
@@ -1077,6 +1100,9 @@ public class MainActivity extends Activity {
             + " len=" + (dataUrl == null ? 0 : dataUrl.length()), null);
         return "bad_args";
       }
+      /* 同一版本内该模型已被证实 GPU+CPU 双路径都写不出有效图，
+         直接让前端走包内 WASM 兼容引擎，不再每张先挂 30 秒 GPU 再试 CPU */
+      if (nativeUnstable(model)) return "native_unavailable";
       ncnnBusy = true;
       ncnnRunning = true;
       ncnnCancelled = false;
@@ -1500,6 +1526,14 @@ public class MainActivity extends Activity {
               : "ncnn exit=" + exit);
           for (String el : errLines) eb.append(" | ").append(el);
           if (firstErr != null) eb.append(" | GPU 首次失败: ").append(firstErr);
+          /* 只有「驱动写出空图/编码失败/挂死」才记为原生不可用；
+             偶发 OOM 或子进程异常退出不永久降级，换张小图或重启还能再试 */
+          boolean broken = exit == 0;
+          for (String el : errLines) {
+            String low = el == null ? "" : el.toLowerCase(java.util.Locale.ROOT);
+            if (low.contains("encode image") || low.contains("stalled")) broken = true;
+          }
+          if (broken) markNativeUnstable(model);
           o.put("ok", false);
           o.put("error", eb.toString().substring(0, Math.min(eb.length(), 600)));
         }

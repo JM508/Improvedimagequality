@@ -948,6 +948,8 @@
         if (!(err && err.cancelled)
             && !/\bbusy\b|bad_args|destroyed|wasm-fallback/.test(msg)
             && nativeReady() && !state.wasmFallback) {
+          console.warn("upscale native failed, switching to compatible wasm:",
+              msg.slice(0, 160));
           state.wasmFallback = true;
           say(window.__wowI18n ? window.__wowI18n.t("infer_gpu_fallback")
               : "显卡加速无响应，正在改用兼容模式继续…");

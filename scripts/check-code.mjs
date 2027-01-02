@@ -994,6 +994,13 @@ ok("H85 原生双路径失败自动兜底本地 WASM，不让设备卡在显卡�
   && toolsGen.includes('function runWasm() {')
   && toolsGen.includes('state.wasmFallback = true;')
   && tools.includes('兼容模式继续…'));
+ok("H86 原生双路径失败按模型与版本记忆并直接切 WASM，失败降级留日志",
+  java.includes('private static final String K_NATIVE_UNSTABLE_PREFIX = "native_unstable_v1_"')
+  && java.includes('private boolean nativeUnstable(String model)')
+  && java.includes('private void markNativeUnstable(String model)')
+  && java.includes('if (nativeUnstable(model)) return "native_unavailable";')
+  && java.includes('if (broken) markNativeUnstable(model);')
+  && tools.includes('console.warn("upscale native failed, switching to compatible wasm:",'));
 
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(`回归断言: ${pass} 通过, ${fails.length} 失败`);
