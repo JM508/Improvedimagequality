@@ -223,6 +223,15 @@
   }
   /* 取消本轮推理。原生走 ncnnCancel（杀子进程，原生会回 error:"cancelled"），
      wasm 路径无法真正中断计算线程，靠 state.cancelled 让进度回调抛错退出。 */
+  /* 原生看门狗判定 GPU 挂死、即将切 CPU：停掉按时间假爬升的进度环，
+     并把环拉回最后一个真实进度，避免驱动 0% 卡死时却悄悄爬到 89% 误导用户 */
+  window.__wowNcnnFallback = function () {
+    progressMode(false);
+    prog.target = state.progress || 0;
+    if (cancelBtn) cancelBtn.disabled = true;
+    say(window.__wowI18n ? window.__wowI18n.t("infer_gpu_fallback")
+        : "显卡加速无响应，正在改用 CPU 继续…");
+  };
   function cancelRun() {
     if (!state.busy || state.cancelled) return;
     state.cancelled = true;
@@ -233,10 +242,22 @@
       try { window.WowNative.ncnnCancel(); } catch (e) {}
     }
     notify(-1);
-    /* 兜底：原生回调若 8 秒内没来，强制复位界面，避免永久卡在取消态 */
-    setTimeout(function () {
-      if (!state.busy) return;
+    /* 兜底：GPU 看门狗最多 30 秒才强杀降级，8 秒就复位界面会让用户重开
+       并撞上 native busy。改为每 8 秒补发一次取消（幂等，催促强杀顽固
+       子进程），累计 40 秒仍无回调才强制复位。 */
+    var tries = 0;
+    var cancelTick = setInterval(function () {
+      if (!state.busy) { clearInterval(cancelTick); return; }
+      tries++;
+      if (tries < 5) {
+        if (window.WowNative && typeof window.WowNative.ncnnCancel === "function") {
+          try { window.WowNative.ncnnCancel(); } catch (e) {}
+        }
+        return;
+      }
+      clearInterval(cancelTick);
       state.busy = false; state.cancelled = false;
+      progressMode(false);
       setRunning(false); setCancelVisible(false); progress(0, false);
       clearTaskMeta();
       say(window.__wowI18n ? window.__wowI18n.t("cancelled") : "已取消");
@@ -267,7 +288,7 @@
       return I ? I.t("infer_err_timeout") : "推理超时：请稍后重试，或调小分块减少单次占用";
     if (/dlopen|unsatisfiedlink|abi|libncnn|cannot locate symbol|failed to load/.test(low))
       return I ? I.t("infer_err_abi") : "当前设备缺少兼容的推理运行库，请换设备或关闭 GPU 后重试";
-    if (/vulkan|gpu|segfault|segmentation|exit=-11|signal 11|sigsegv|blank output/.test(low))
+    if (/vulkan|gpu|segfault|segmentation|exit=-11|signal 11|sigsegv|stalled|blank output/.test(low))
       return I ? I.t("infer_err_gpu") : "显卡加速异常：可在「性能与内存保护」关闭 GPU 后重试";
     if (/\bbusy\b/.test(low))
       return I ? I.t("infer_err_busy") : "上一轮推理还没结束，请稍候再试";
@@ -281,6 +302,7 @@
      原生子进程不随 WebView 销毁，进度会 push 到新页面；
      恢复宽高与模型、挂回回调，算完照常绘制，不白算一轮。 */
   function applyNcnnResult(r, isLast) {
+    progressMode(false);
     if (!r || !r.ok) {
       if (!isLast) {
         var em = (r && r.error) || "native fail";
@@ -872,6 +894,7 @@
       })
       .then(function (result) {
         out = result;
+        progressMode(false);
         /* 原生结果已算完、fetch 结果 PNG 仍在途时用户点了取消：
            此时 ncnnCancel 已经来不及拦住这条 Promise，若直接 draw 会把
            已取消的旧结果画到画布上并报「完成」。统一抛 cancelled 交给 catch 收尾。 */
@@ -916,6 +939,7 @@
         stopTimer();
         busy(false);
         notify(-1);
+        progressMode(false);
         setCancelVisible(false);
         if (err && err.cancelled) {
           say(window.__wowI18n ? window.__wowI18n.t("cancelled") : "已取消");
@@ -1064,6 +1088,7 @@
         stopTimer();
         busy(false);
         notify(-1);
+        progressMode(false);
         setCancelVisible(false);
         if (err && err.cancelled) {
           say(window.__wowI18n ? window.__wowI18n.t("cancelled") : "已取消");

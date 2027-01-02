@@ -1019,7 +1019,7 @@ public class MainActivity extends Activity {
         /* 旧版本可能把驱动写出的空白图持久化了，恢复前再验一次，
            避免一打开就自动把空白结果铺到画布上 */
         boolean[] u = new boolean[1], t = new boolean[1];
-        if (!imagePixels(f, u, t) || t[0]) {
+        if (!imagePixels(f, u, t) || t[0] || u[0]) {
           Diag.warn("Restore", "上次结果图空白或损坏，已清理", null);
           clearLastResult();
           return;
@@ -1194,19 +1194,21 @@ public class MainActivity extends Activity {
     }
 
     private void runNcnn(String dataUrl, String model, int scale) {
-      File inFile = null, outFile = null;
+      File baseDir = null, inFile = null, outFile = null;
       Process ownProc = null;
       BufferedReader br = null;
       try {
         boolean realsr = "RealESRGAN".equals(model);
 
         /* 1. 输入 PNG 流式落盘（页面传 data URL），不一次性解码成 byte[] */
-        File dir = new File(getCacheDir(), "ncnn");
-        dir.mkdirs();
-        inFile = new File(dir, "in.png");
+        baseDir = new File(getCacheDir(), "ncnn");
+        baseDir.mkdirs();
+        inFile = new File(baseDir, "in.png");
         try (FileOutputStream fo = new FileOutputStream(inFile)) {
           streamBase64(dataUrl, fo);
         }
+        /* 解码输入期间用户点了取消：别再解模型、起子进程 */
+        if (ncnnCancelled) throw new IOException("cancelled");
         if (inFile.length() < 64) throw new IOException("输入图片数据不完整");
 
         /* 2. 模型从 assets 解到 filesDir（只解一次）。目录名有讲究：
@@ -1243,12 +1245,12 @@ public class MainActivity extends Activity {
            传 -n 0 会去找并不存在的 up2x-denoise0.param 而直接失败。 */
         String nativeDir = getApplicationInfo().nativeLibraryDir;
         File exe = new File(nativeDir, realsr ? "librealsr_ncnn.so" : "librealcugan_ncnn.so");
-        /* 结果固定落 result.png，成功后由 /__wow_ncnn/result.png 流式读给页面。
-           开跑先作废上一轮结果，别让页面取到旧图。 */
-        outFile = new File(dir, "result.png");
+        /* 结果固定落各 attempt 自己的 result.png，成功后由 /__wow_ncnn/result.png
+           流式读给页面。开跑先作废上一轮结果，别让页面取到旧图。
+           GPU/CPU 两条路径用不同子目录，万一被强杀的 Vulkan 进程没及时退出，
+           也不会写坏 CPU 降级那轮的 in/mid/result 文件。 */
         dropNcnnReadyFile();
         clearLastResult();
-        if (outFile.exists()) outFile.delete();
 
         /* 4. 进度：realsr 每块打 %.2f%%，realcugan 每块打 TILE n。
            两者都是「每输入 tile 一行」，每遍块数 = ceil(W/tileN)*ceil(H/tileN)，
@@ -1304,6 +1306,10 @@ public class MainActivity extends Activity {
           curIn = inFile;
           tiles = 0;
           errLines.clear();
+          File dir = new File(baseDir, "a" + attempt);
+          if (dir.exists()) deleteChildren(dir);
+          dir.mkdirs();
+          outFile = new File(dir, "result.png");
           if (attempt > 0) {
             Diag.info("Infer", "GPU 路径失败，改用 CPU 重试 " + model + " " + scale + "x");
           }
@@ -1357,6 +1363,8 @@ public class MainActivity extends Activity {
                     if (gpu == 0) ncnnGpuUnstable = true;
                     Diag.warn("Infer", (gpuStuckAtInit ? "GPU 初始化无进度" : "推理长时间无输出")
                         + "，强杀后降级 CPU " + model + " gpu=" + gpu, null);
+                    /* 通知页面停掉按时间假爬升的进度环，并说明正在切 CPU */
+                    ncnnPush("window.__wowNcnnFallback&&window.__wowNcnnFallback()");
                     proc.destroyForcibly();
                     return;
                   }
@@ -1409,10 +1417,16 @@ public class MainActivity extends Activity {
             stopWatch[0] = true;
             watchdog.interrupt();
             boolean settled = true;
-            if (stalledOut[0]) {
-              /* 看门狗已强杀的进程最多再等 5 秒收尸，别跟着 10 分钟总超时耗着 */
+            if (stalledOut[0] || ncnnCancelled) {
+              /* 看门狗强杀或用户取消后最多再等 5 秒收尸，别跟着 10 分钟总超时
+                 耗着；卡在 GPU 内核态的进程可能一时不死，补一次强杀并记录，
+                 下一轮用独立子目录，不受它影响 */
               try { settled = proc.waitFor(5000L, TimeUnit.MILLISECONDS); }
               catch (InterruptedException ie) { settled = false; Thread.currentThread().interrupt(); }
+              if (!settled) {
+                try { proc.destroyForcibly(); } catch (Throwable ignore) {}
+                Diag.warn("Infer", "强杀后子进程仍未退出，改在独立目录重试 " + model, null);
+              }
             }
             try {
               if (!settled || !proc.waitFor(NCNN_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
@@ -1540,13 +1554,17 @@ public class MainActivity extends Activity {
            就放开 running（新任务会撞上同一批 mid*.png）。都放到最后。 */
         if (ncnnProc == ownProc) ncnnProc = null;
         if (inFile != null) inFile.delete();
-        /* 成功的结果文件要留给页面 fetch，只删失败/取消留下的半成品 */
+        /* 成功的结果文件要留给页面 fetch；其余 a0/a1 子目录整层清掉，
+           避免强杀残留的 mid/result 堆在缓存里或污染下一轮 */
         if (outFile != null && ncnnReadyFile != outFile) outFile.delete();
-        File d2 = (inFile != null) ? inFile.getParentFile() : null;
-        File[] leftovers = (d2 != null) ? d2.listFiles() : null;
+        File[] leftovers = (baseDir != null) ? baseDir.listFiles() : null;
         if (leftovers != null) {
           for (File f : leftovers) {
-            if (f.getName().startsWith("mid")) f.delete();
+            if (!f.isDirectory() || !f.getName().startsWith("a")) continue;
+            File keepDir = ncnnReadyFile == null ? null : ncnnReadyFile.getParentFile();
+            if (keepDir != null && f.getName().equals(keepDir.getName())) continue;
+            deleteChildren(f);
+            f.delete();
           }
         }
         ncnnRunning = false;
@@ -3971,8 +3989,14 @@ public class MainActivity extends Activity {
     boolean rfInCache = false;
     if (rf != null) {
       try {
-        rfInCache = rf.getCanonicalFile().getParentFile()
-            .equals(new File(getCacheDir(), "ncnn").getCanonicalFile());
+        /* 结果可能在 cache/ncnn 任意子目录（GPU/CPU 各用 a0/a1），
+           沿父目录链判断是否在受保护范围内，不能只看直接父目录 */
+        File root = new File(getCacheDir(), "ncnn").getCanonicalFile();
+        File p = rf.getCanonicalFile();
+        while (p != null) {
+          if (root.equals(p)) { rfInCache = true; break; }
+          p = p.getParentFile();
+        }
       } catch (Throwable ignore) {
       }
     }

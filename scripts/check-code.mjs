@@ -952,9 +952,9 @@ ok("H81 原生结果校验非空白并触发 CPU 降级，恢复时清理旧空�
   && java.includes('blank output (GPU/CPU 均未产出有效图片，可在设置中关闭 GPU 重试)')
   && java.includes('上次结果图空白或损坏，已清理')
   && tools.includes('if (!bmp || bmp.width < 1 || bmp.height < 1) throw new Error("blank output");')
-  && tools.includes('sigsegv|blank output/')
+  && tools.includes('sigsegv|stalled|blank output/')
   && toolsGen.includes('if (!bmp || bmp.width < 1 || bmp.height < 1) throw new Error("blank output");')
-  && toolsGen.includes('sigsegv|blank output/'));
+  && toolsGen.includes('sigsegv|stalled|blank output/'));
 
 ok("H82 无输出看门狗降级 CPU、取消可关闭阻塞读端且取消按钮不提前消失",
   java.includes('private static final long NCNN_STALL_MS = 90 * 1000L;')
@@ -973,6 +973,19 @@ ok("H83 GPU 0% 初始化快速降级与进程内 Vulkan 不稳定记忆",
   && java.includes('int maxAttempts = ncnnGpuUnstable ? 1 : 2;')
   && java.includes('gpu == 0 && tilesSeen.get() == 0')
   && java.includes('if (gpu == 0) ncnnGpuUnstable = true;'));
+ok("H84 推理链路彻底加固：独立 attempt 目录、降级提示、取消早退与纯色残留清理",
+  java.includes('File dir = new File(baseDir, "a" + attempt);')
+  && java.includes('if (ncnnCancelled) throw new IOException("cancelled");')
+  && java.includes('ncnnPush("window.__wowNcnnFallback&&window.__wowNcnnFallback()");')
+  && java.includes('if (!imagePixels(f, u, t) || t[0] || u[0])')
+  && java.includes('强杀后子进程仍未退出，改在独立目录重试')
+  && java.includes('if (stalledOut[0] || ncnnCancelled)')
+  && java.includes('沿父目录链判断是否在受保护范围内')
+  && tools.includes('window.__wowNcnnFallback = function () {')
+  && tools.includes('var cancelTick = setInterval(function () {')
+  && tools.includes('if (tries < 5) {')
+  && toolsGen.includes('window.__wowNcnnFallback = function () {')
+  && (i18n.match(/infer_gpu_fallback:/g) || []).length === 11);
 
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(`回归断言: ${pass} 通过, ${fails.length} 失败`);
